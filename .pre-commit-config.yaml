@@ -48,7 +48,7 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.1.0
+    rev: v4.20.1
     hooks:
       - id: commitizen
         stages: [commit-msg]
