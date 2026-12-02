@@ -19,9 +19,10 @@ logger = structlog.get_logger()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     if settings.admin_email:
         from app.services import user as user_service
+
         async with AsyncSession(engine) as session:
             await user_service.ensure_admin(session, settings.admin_email)
     logger.info("startup")

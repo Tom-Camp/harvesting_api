@@ -21,4 +21,6 @@ class SiteInvitation(ModelBase, table=True):
         index=True,
     )
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
-    accepted_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    accepted_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )

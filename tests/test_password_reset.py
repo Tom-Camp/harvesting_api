@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -10,11 +10,14 @@ from app.schemas.user import UserCreate
 
 async def _active_user(session: AsyncSession, email: str = "reset@example.com") -> User:
     from app.services import user as user_service
+
     user = await user_service.create_user(
         session=session,
         user=UserCreate(
-            email=email, username="active", password="incorrect hoarse tattery pin",
-        )
+            email=email,
+            username="active",
+            password="incorrect hoarse tattery pin",
+        ),
     )
     user.status = UserStatus.ACTIVE
     session.add(user)
@@ -26,6 +29,7 @@ async def _active_user(session: AsyncSession, email: str = "reset@example.com") 
 # ---------------------------------------------------------------------------
 # POST /auth/forgot-password
 # ---------------------------------------------------------------------------
+
 
 async def test_forgot_password_sends_email(unauthed_client: AsyncClient, session: AsyncSession):
     await _active_user(session)
@@ -56,7 +60,9 @@ async def test_forgot_password_email_failure_still_200(unauthed_client: AsyncCli
     """A Resend API error must not surface to the caller."""
     await _active_user(session)
 
-    with patch("app.api.v1.auth.send_password_reset_email", new=AsyncMock(side_effect=Exception("smtp down"))):
+    with patch(
+        "app.api.v1.auth.send_password_reset_email", new=AsyncMock(side_effect=Exception("smtp down"))
+    ):
         response = await unauthed_client.post(
             "/api/v1/auth/forgot-password", json={"email": "reset@example.com"}
         )
@@ -68,10 +74,12 @@ async def test_forgot_password_email_failure_still_200(unauthed_client: AsyncCli
 # POST /auth/reset-password
 # ---------------------------------------------------------------------------
 
+
 async def test_reset_password_success(unauthed_client: AsyncClient, session: AsyncSession):
     user = await _active_user(session)
 
     from app.services import password_reset as reset_service
+
     token = await reset_service.create_reset_token(session, user)
 
     response = await unauthed_client.post(
@@ -92,6 +100,7 @@ async def test_reset_password_old_password_rejected(unauthed_client: AsyncClient
     user = await _active_user(session)
 
     from app.services import password_reset as reset_service
+
     token = await reset_service.create_reset_token(session, user)
 
     await unauthed_client.post(
@@ -117,6 +126,7 @@ async def test_reset_password_token_already_used(unauthed_client: AsyncClient, s
     user = await _active_user(session)
 
     from app.services import password_reset as reset_service
+
     token = await reset_service.create_reset_token(session, user)
 
     await unauthed_client.post(
@@ -134,9 +144,10 @@ async def test_reset_password_expired_token(unauthed_client: AsyncClient, sessio
     user = await _active_user(session)
 
     from app.models.password_reset import PasswordResetToken
+
     expired = PasswordResetToken(
         user_id=user.id,
-        expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        expires_at=datetime.now(UTC) - timedelta(minutes=1),
     )
     session.add(expired)
     await session.commit()
@@ -153,6 +164,7 @@ async def test_reset_password_weak_password(unauthed_client: AsyncClient, sessio
     user = await _active_user(session)
 
     from app.services import password_reset as reset_service
+
     token = await reset_service.create_reset_token(session, user)
 
     response = await unauthed_client.post(

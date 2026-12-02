@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -22,8 +22,8 @@ def test_decode_access_token_wrong_secret():
     user_id = uuid.uuid4()
     payload = {
         "sub": str(user_id),
-        "iat": datetime.now(timezone.utc),
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=60),
+        "iat": datetime.now(UTC),
+        "exp": datetime.now(UTC) + timedelta(minutes=60),
     }
     bad_token = jwt.encode(payload, "wrong-secret-that-is-long-enough-for-hs256", algorithm="HS256")
     with pytest.raises(jwt.PyJWTError):
@@ -34,8 +34,8 @@ def test_decode_access_token_expired():
     user_id = uuid.uuid4()
     payload = {
         "sub": str(user_id),
-        "iat": datetime.now(timezone.utc) - timedelta(hours=2),
-        "exp": datetime.now(timezone.utc) - timedelta(hours=1),
+        "iat": datetime.now(UTC) - timedelta(hours=2),
+        "exp": datetime.now(UTC) - timedelta(hours=1),
     }
     from app.utils.config import settings
 

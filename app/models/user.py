@@ -1,5 +1,5 @@
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Column, DateTime
@@ -13,13 +13,13 @@ if TYPE_CHECKING:
     from app.models.garden_member import GardenMember
 
 
-class UserStatus(str, Enum):
+class UserStatus(StrEnum):
     PENDING = "pending"
     ACTIVE = "active"
     SUSPENDED = "suspended"
 
 
-class UserRole(str, Enum):
+class UserRole(StrEnum):
     USER = "user"
     ADMIN = "admin"
     UNAUTHENTICATED = "unauthenticated"
@@ -46,8 +46,12 @@ class User(ModelBase, table=True):
             nullable=False,
         ),
     )
-    first_login: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
-    last_login: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    first_login: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    last_login: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
 
-    gardens: list["Garden"] = Relationship(back_populates="user")
-    memberships: list["GardenMember"] = Relationship(back_populates="user")
+    gardens: list[Garden] = Relationship(back_populates="user")
+    memberships: list[GardenMember] = Relationship(back_populates="user")

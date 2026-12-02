@@ -8,7 +8,13 @@ from app.auth.tokens import create_access_token
 from app.db import get_session
 from app.email.resend import send_password_reset_email
 from app.models.user import UserStatus
-from app.schemas.user import ForgotPasswordRequest, UserLogin, UserCreate, ResetPasswordRequest, TokenResponse
+from app.schemas.user import (
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+    UserCreate,
+    UserLogin,
+)
 from app.services import garden_member as member_service
 from app.services import password_reset as reset_service
 from app.services import site_invitation as site_invitation_service
@@ -29,9 +35,13 @@ async def register(
     invitation = None
 
     if user.invitation_token:
-        invitation = await site_invitation_service.get_site_invitation_by_token(session, user.invitation_token)
+        invitation = await site_invitation_service.get_site_invitation_by_token(
+            session, user.invitation_token
+        )
         if not invitation:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired invitation")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired invitation"
+            )
         error = site_invitation_service.validate_invitation(invitation, str(user.email))
         if error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
@@ -40,8 +50,10 @@ async def register(
     try:
         new_user = await user_service.create_user(session=session, user=user, initial_status=initial_status)
     except IntegrityError as exc:
-        detail = "Username already taken" if "username" in str(exc.orig).lower() else "Email already registered"
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        detail = (
+            "Username already taken" if "username" in str(exc.orig).lower() else "Email already registered"
+        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
 
     if invitation:
         await site_invitation_service.consume_site_invitation(session, invitation)

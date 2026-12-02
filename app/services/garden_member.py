@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +38,7 @@ async def create_invitation(
         garden_id=garden_id,
         invited_by_user_id=invited_by_user_id,
         invited_email=email,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
     )
     session.add(invitation)
     await session.commit()
@@ -47,17 +47,15 @@ async def create_invitation(
 
 
 async def get_invitation_by_token(session: AsyncSession, token: str) -> GardenInvitation | None:
-    result = await session.execute(
-        select(GardenInvitation).where(GardenInvitation.token == token)
-    )
+    result = await session.execute(select(GardenInvitation).where(GardenInvitation.token == token))
     return result.scalar_one_or_none()
 
 
 async def accept_invitation(session: AsyncSession, invitation: GardenInvitation, user: User) -> GardenMember:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires = invitation.expires_at
     if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
+        expires = expires.replace(tzinfo=UTC)
     if expires < now:
         raise ValueError("Invitation has expired")
     if invitation.accepted_at is not None:
@@ -70,11 +68,10 @@ async def accept_invitation(session: AsyncSession, invitation: GardenInvitation,
     await session.commit()
 
     result = await session.execute(
-        select(GardenMember)
-        .where(GardenMember.id == member.id)
-        .options(selectinload(GardenMember.user))  # type: ignore[arg-type]
+        select(GardenMember).where(GardenMember.id == member.id).options(selectinload(GardenMember.user))  # type: ignore[arg-type]
     )
-    return result.scalar_one()
+    loaded: GardenMember = result.scalar_one()
+    return loaded
 
 
 async def remove_member(session: AsyncSession, member: GardenMember) -> None:
@@ -84,7 +81,7 @@ async def remove_member(session: AsyncSession, member: GardenMember) -> None:
 
 async def accept_pending_invitations(session: AsyncSession, user: User) -> None:
     """Auto-accept any pending invitations matching the user's email."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     result = await session.execute(
         select(GardenInvitation).where(
             GardenInvitation.invited_email == user.email,
@@ -96,11 +93,13 @@ async def accept_pending_invitations(session: AsyncSession, user: User) -> None:
     for invitation in invitations:
         existing = await get_membership(session, invitation.garden_id, user.id)
         if not existing:
-            session.add(GardenMember(
-                garden_id=invitation.garden_id,
-                user_id=user.id,
-                role=GardenMemberRole.MEMBER,
-            ))
+            session.add(
+                GardenMember(
+                    garden_id=invitation.garden_id,
+                    user_id=user.id,
+                    role=GardenMemberRole.MEMBER,
+                )
+            )
         invitation.accepted_at = now
         session.add(invitation)
     if invitations:

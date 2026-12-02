@@ -18,8 +18,8 @@ def _is_string_column(col_type: object) -> bool:
     return False
 
 
-def _strip_strings(target: "ModelBase") -> None:
-    mapper = inspect(type(target))
+def _strip_strings(target: ModelBase) -> None:
+    mapper = inspect(type(target), raiseerr=True)
     for col in mapper.columns:
         if _is_string_column(col.type):
             value = getattr(target, col.key, None)

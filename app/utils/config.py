@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     json_logs: bool = False
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def database_url(self) -> str:
         return (

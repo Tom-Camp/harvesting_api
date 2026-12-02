@@ -1,7 +1,7 @@
 import secrets
 import uuid
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Column, DateTime, UniqueConstraint
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from app.models.user import User
 
 
-class GardenMemberRole(str, Enum):
+class GardenMemberRole(StrEnum):
     OWNER = "owner"
     MEMBER = "member"
 
@@ -33,8 +33,8 @@ class GardenMember(ModelBase, table=True):
         ),
     )
 
-    garden: "Garden" = Relationship(back_populates="members")
-    user: "User" = Relationship(back_populates="memberships")
+    garden: Garden = Relationship(back_populates="members")
+    user: User = Relationship(back_populates="memberships")
 
 
 class GardenInvitation(ModelBase, table=True):
@@ -47,6 +47,8 @@ class GardenInvitation(ModelBase, table=True):
         index=True,
     )
     expires_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
-    accepted_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    accepted_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
 
-    garden: "Garden" = Relationship(back_populates="invitations")
+    garden: Garden = Relationship(back_populates="invitations")

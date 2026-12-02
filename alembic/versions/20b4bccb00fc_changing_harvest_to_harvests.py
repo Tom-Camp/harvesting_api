@@ -5,16 +5,12 @@ Revises: c8774ee75093
 Create Date: 2026-04-12 19:04:46.140587
 
 """
+
 from collections.abc import Sequence
 
-import sqlalchemy as sa
-import sqlmodel
-from alembic import op
-
-
 # revision identifiers, used by Alembic.
-revision: str = '20b4bccb00fc'
-down_revision: str | None = 'c8774ee75093'
+revision: str = "20b4bccb00fc"
+down_revision: str | None = "c8774ee75093"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
