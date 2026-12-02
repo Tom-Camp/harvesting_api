@@ -256,3 +256,7 @@ uv run alembic upgrade head
 # Rollback one revision
 uv run alembic downgrade -1
 ```
+
+## License
+
+[AGPL](LICENSE) © Tom Camp
