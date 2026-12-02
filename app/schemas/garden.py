@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.models.plant import NoteLabel
+from app.schemas.validators import reject_null, validate_past_aware_datetime
 
 
 class GardenCreate(BaseModel):
@@ -27,6 +28,9 @@ class GardenNoteUpdate(BaseModel):
     created_at: datetime | None = None
     note: str | None = None
     label: NoteLabel | None = None
+
+    _not_null = field_validator("created_at", "note", "label", mode="before")(reject_null)
+    _created_at = field_validator("created_at")(validate_past_aware_datetime)
 
 
 class GardenNoteRead(BaseModel):

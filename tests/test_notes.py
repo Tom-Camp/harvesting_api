@@ -145,3 +145,32 @@ async def test_unauthenticated_cannot_add_note(
         json={"note": "No auth"},
     )
     assert response.status_code == 401
+
+
+async def test_update_note_null_label_rejected(client: AsyncClient, test_garden: Garden, test_plant: Plant):
+    create = await client.post(
+        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/notes",
+        json={"note": "Keep me", "label": "pest"},
+    )
+    note_id = create.json()["id"]
+
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/notes/{note_id}",
+        json={"label": None},
+    )
+    assert response.status_code == 422
+
+
+async def test_update_note_null_note_allowed(client: AsyncClient, test_garden: Garden, test_plant: Plant):
+    create = await client.post(
+        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/notes",
+        json={"note": "Clear me"},
+    )
+    note_id = create.json()["id"]
+
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/notes/{note_id}",
+        json={"note": None},
+    )
+    assert response.status_code == 200
+    assert response.json()["note"] is None
