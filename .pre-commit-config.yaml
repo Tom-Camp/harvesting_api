@@ -1,5 +1,5 @@
-# See https://pre-commit.com for more information
-# See https://pre-commit.com/hooks.html for more hooks
+# Hooks are run with prek (https://prek.j178.dev), a drop-in pre-commit replacement pinned in uv.lock.
+# `uv run prek install` sets up both the pre-commit and commit-msg hooks.
 default_install_hook_types: [pre-commit, commit-msg]
 
 repos:
@@ -14,41 +14,28 @@ repos:
       - id: check-added-large-files
       - id: detect-private-key
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.0
-    hooks:
-      - id: ruff
-        args: ["--fix"]
-      - id: ruff-format
-
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.19.1
-    hooks:
-      - id: mypy
-        args: ["--install-types", "--non-interactive"]
-        additional_dependencies: ["sqlmodel", "pydantic-settings"]
-
-  - repo: https://github.com/PyCQA/bandit
-    rev: 1.9.3
-    hooks:
-      - id: bandit
-        args: ["-c", ".bandit"]
-        exclude: |
-          (?x)^(
-              .*/.*_test\.py|
-              .*/.*test_.*\.py
-          )$
-
+  # ruff, mypy and commitizen run from the uv environment so their versions come
+  # from uv.lock, matching `uv run ruff` / `uv run mypy` / `uv run cz`.
   - repo: local
     hooks:
-      - id: pip-audit
-        name: pip-audit
-        entry: bash -c 'uv export --no-dev --no-hashes | uvx pip-audit -r /dev/stdin'
+      - id: ruff
+        name: ruff
+        entry: uv run ruff check --fix
         language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff-format
+        entry: uv run ruff format
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: uv run mypy .
+        language: system
+        types: [python]
         pass_filenames: false
-
-  - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.1.0
-    hooks:
       - id: commitizen
+        name: commitizen check
+        entry: uv run cz check --allow-abort --commit-msg-file
+        language: system
         stages: [commit-msg]

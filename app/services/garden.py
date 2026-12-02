@@ -31,13 +31,16 @@ async def _generate_unique_slug(session: AsyncSession, name: str) -> str:
 
 async def create_garden(session: AsyncSession, user_id: UUID, data: GardenCreate) -> Garden:
     slug = await _generate_unique_slug(session, data.name)
-    garden = Garden(user_id=user_id, name=data.name, slug=slug, location=data.location, description=data.description)
+    garden = Garden(
+        user_id=user_id, name=data.name, slug=slug, location=data.location, description=data.description
+    )
     session.add(garden)
     await session.flush()
     session.add(GardenMember(garden_id=garden.id, user_id=user_id, role=GardenMemberRole.OWNER))
     await session.commit()
     result = await session.execute(_garden_query(garden.id))
-    return result.scalar_one()
+    loaded: Garden = result.scalar_one()
+    return loaded
 
 
 async def get_garden_by_slug(session: AsyncSession, slug: str) -> Garden | None:
@@ -60,7 +63,8 @@ async def update_garden(session: AsyncSession, garden: Garden, data: GardenUpdat
     session.add(garden)
     await session.commit()
     result = await session.execute(_garden_query(garden.id))
-    return result.scalar_one()
+    loaded: Garden = result.scalar_one()
+    return loaded
 
 
 async def list_all_gardens(session: AsyncSession) -> list[Garden]:

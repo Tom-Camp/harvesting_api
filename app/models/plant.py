@@ -1,7 +1,6 @@
 import uuid
-
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Column, DateTime
@@ -14,7 +13,7 @@ if TYPE_CHECKING:
     from app.models.garden import Garden
 
 
-class PlantType(str, Enum):
+class PlantType(StrEnum):
     HERB = "herb"
     VEGETABLE = "vegetable"
     FRUIT = "fruit"
@@ -24,7 +23,7 @@ class PlantType(str, Enum):
     VINE = "vine"
 
 
-class NoteLabel(str, Enum):
+class NoteLabel(StrEnum):
     MILESTONE = "milestone"
     PEST = "pest"
     NOTE = "note"
@@ -32,7 +31,7 @@ class NoteLabel(str, Enum):
     HARVEST = "harvest"
 
 
-class UnitType(str, Enum):
+class UnitType(StrEnum):
     ITEMS = "items"
     GRAM = "g"
     KILOGRAM = "kg"
@@ -45,39 +44,35 @@ class UnitType(str, Enum):
 
 
 class Note(ModelBase, table=True):
-
     note: str | None
     label: NoteLabel = Field(
         default=NoteLabel.NOTE,
         sa_column=Column(SAEnum(NoteLabel, values_callable=lambda x: [e.value for e in x]), nullable=False),
     )
     plant_id: uuid.UUID = Field(foreign_key="plant.id")
-    plant: "Plant" = Relationship(back_populates="notes")
+    plant: Plant = Relationship(back_populates="notes")
 
 
 class Harvest(ModelBase, table=True):
-
     amount: int
     unit: UnitType = Field(
         sa_column=Column(SAEnum(UnitType, values_callable=lambda x: [e.value for e in x]))
     )
     plant_id: uuid.UUID = Field(foreign_key="plant.id")
-    plant: "Plant" = Relationship(back_populates="harvests")
+    plant: Plant = Relationship(back_populates="harvests")
 
 
 class CareInfo(ModelBase, table=True):
-
     planting: str | None
     care: str | None
     harvesting: str | None
     summary: str | None
     latin_name: str | None
     plant_id: uuid.UUID = Field(foreign_key="plant.id")
-    plant: "Plant" = Relationship(back_populates="care_info")
+    plant: Plant = Relationship(back_populates="care_info")
 
 
 class Plant(ModelBase, table=True):
-
     plant_type: PlantType = Field(
         sa_column=Column(SAEnum(PlantType, values_callable=lambda x: [e.value for e in x]))
     )
@@ -88,11 +83,15 @@ class Plant(ModelBase, table=True):
         default=None,
         sa_column=Column(SAEnum(UnitType, values_callable=lambda x: [e.value for e in x]), nullable=True),
     )
-    planted_date: datetime | None = Field(sa_column=Column(DateTime(timezone=True), nullable=True))
-    archived_at: datetime | None = Field(sa_column=Column(DateTime(timezone=True), nullable=True))
+    planted_date: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    archived_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
     plot: str | None = None
     notes: list[Note] = Relationship(back_populates="plant", cascade_delete=True)
     harvests: list[Harvest] = Relationship(back_populates="plant", cascade_delete=True)
     care_info: CareInfo | None = Relationship(back_populates="plant", cascade_delete=True)
     garden_id: uuid.UUID = Field(foreign_key="garden.id")
-    garden: "Garden" = Relationship(back_populates="plants")
+    garden: Garden = Relationship(back_populates="plants")

@@ -21,7 +21,7 @@ class GardenNote(ModelBase, table=True):
         sa_column=Column(SAEnum(NoteLabel, values_callable=lambda x: [e.value for e in x]), nullable=False),
     )
     garden_id: uuid.UUID = Field(foreign_key="garden.id")
-    garden: "Garden" = Relationship(back_populates="notes")
+    garden: Garden = Relationship(back_populates="notes")
 
 
 class Garden(ModelBase, table=True):
@@ -31,8 +31,8 @@ class Garden(ModelBase, table=True):
     location: str
     description: str | None = None
 
-    user: "User" = Relationship(back_populates="gardens")
-    plants: list["Plant"] = Relationship(back_populates="garden", cascade_delete=True)
-    notes: list["GardenNote"] = Relationship(back_populates="garden", cascade_delete=True)
-    members: list["GardenMember"] = Relationship(back_populates="garden", cascade_delete=True)
-    invitations: list["GardenInvitation"] = Relationship(back_populates="garden", cascade_delete=True)
+    user: User = Relationship(back_populates="gardens")
+    plants: list[Plant] = Relationship(back_populates="garden", cascade_delete=True)
+    notes: list[GardenNote] = Relationship(back_populates="garden", cascade_delete=True)
+    members: list[GardenMember] = Relationship(back_populates="garden", cascade_delete=True)
+    invitations: list[GardenInvitation] = Relationship(back_populates="garden", cascade_delete=True)

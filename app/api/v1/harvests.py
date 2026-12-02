@@ -33,7 +33,7 @@ async def add_harvest(
     try:
         harvest = await plant_service.create_harvest(session=session, plant=plant, data=data)
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
     return HarvestRead.model_validate(harvest)
 
 

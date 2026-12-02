@@ -1,13 +1,9 @@
-import uuid
-
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.garden import Garden
 from app.models.plant import CareInfo, Note, NoteLabel, Plant, PlantType
 from app.models.user import User, UserRole, UserStatus
-
 
 # --- DB-level (before_insert / before_update events) ---
 

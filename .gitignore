@@ -12,3 +12,6 @@ wheels/
 # Environment variables
 .env
 CLAUDE.md
+
+# JetBrains IDE settings
+.idea/

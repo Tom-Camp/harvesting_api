@@ -17,7 +17,9 @@ from app.services import plant as plant_service
 logger = logging.getLogger(__name__)
 
 
-async def _populate_latin_name(plant_id: uuid.UUID, plant_type: str, species: str, variety: str | None) -> None:
+async def _populate_latin_name(
+    plant_id: uuid.UUID, plant_type: str, species: str, variety: str | None
+) -> None:
     try:
         latin_name = await get_latin_name(plant_type=plant_type, species=species, variety=variety)
         async with _SessionLocal() as session:
@@ -26,8 +28,9 @@ async def _populate_latin_name(plant_id: uuid.UUID, plant_type: str, species: st
                 plant.latin_name = latin_name
                 session.add(plant)
                 await session.commit()
-    except (AgentRunError, SQLAlchemyError, PostgresError):
+    except AgentRunError, SQLAlchemyError, PostgresError:
         logger.exception("Failed to populate latin_name for plant %s", plant_id)
+
 
 router = APIRouter(prefix="/gardens/{slug}/plants", tags=["plants"])
 

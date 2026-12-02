@@ -1,7 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import GardenAccess, require_active_user, require_garden_member, require_garden_owner
+from app.auth.dependencies import (
+    GardenAccess,
+    require_active_user,
+    require_garden_member,
+    require_garden_owner,
+)
 from app.db import get_session
 from app.models.user import User
 from app.schemas.garden import GardenCreate, GardenRead, GardenUpdate

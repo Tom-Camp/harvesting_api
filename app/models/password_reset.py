@@ -1,6 +1,6 @@
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Column, DateTime
 from sqlmodel import Field, Relationship
@@ -18,16 +18,15 @@ def _default_token() -> str:
 
 
 def _default_expires_at() -> datetime:
-    return datetime.now(timezone.utc) + timedelta(minutes=TOKEN_TTL_MINUTES)
+    return datetime.now(UTC) + timedelta(minutes=TOKEN_TTL_MINUTES)
 
 
 class PasswordResetToken(ModelBase, table=True):
-
     token: str = Field(default_factory=_default_token, unique=True, index=True)
     expires_at: datetime = Field(
         default_factory=_default_expires_at,
         sa_column=Column(DateTime(timezone=True), nullable=False),
     )
-    used_at: datetime | None = Field(sa_column=Column(DateTime(timezone=True), nullable=True))
+    used_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
     user_id: uuid.UUID = Field(foreign_key="user.id")
-    user: "User" = Relationship()
+    user: User = Relationship()

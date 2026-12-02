@@ -1,4 +1,3 @@
-import uuid
 from dataclasses import dataclass
 
 import jwt
@@ -22,12 +21,12 @@ async def get_current_user(
 ) -> User:
     try:
         user_id = decode_access_token(credentials.credentials)
-    except jwt.PyJWTError:
+    except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from exc
     user = await user_service.get_user(session, user_id)
     if not user:
         raise HTTPException(

@@ -1,3 +1,9 @@
+## v2.1.1 (2026-12-02)
+
+### Refactor
+
+- **schema.garden**: update garden note created date
+
 ## v2.1.0 (2026-07-07)
 
 ### Feat

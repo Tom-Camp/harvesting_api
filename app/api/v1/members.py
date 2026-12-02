@@ -39,7 +39,9 @@ async def invite_member(
         email=data.email,
     )
     invite_url = f"{settings.app_base_url}/accept-invitation/{invitation.token}"
-    inviter_name = " ".join(filter(None, [access.user.first_name, access.user.last_name])) or access.user.email
+    inviter_name = (
+        " ".join(filter(None, [access.user.first_name, access.user.last_name])) or access.user.email
+    )
     try:
         await send_invitation_email(data.email, invite_url, access.garden.name, inviter_name)
     except Exception:

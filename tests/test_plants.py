@@ -5,7 +5,7 @@ from httpx import AsyncClient
 
 from app.ai.garden_advisor import PlantCareOutput
 from app.models.garden import Garden
-from app.models.plant import Plant
+from app.models.plant import Plant, PlantType
 from app.models.user import User
 
 
@@ -85,7 +85,9 @@ async def test_archive_plant(client: AsyncClient, test_garden: Garden, test_plan
     assert data["archived_at"] is not None
 
 
-async def test_archive_plant_hidden_from_active_list(client: AsyncClient, test_garden: Garden, test_plant: Plant):
+async def test_archive_plant_hidden_from_active_list(
+    client: AsyncClient, test_garden: Garden, test_plant: Plant
+):
     await client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/archive")
 
     response = await client.get(f"/api/v1/gardens/{test_garden.slug}/plants")
@@ -93,7 +95,9 @@ async def test_archive_plant_hidden_from_active_list(client: AsyncClient, test_g
     assert response.json() == []
 
 
-async def test_archived_plants_visible_with_filter(client: AsyncClient, test_garden: Garden, test_plant: Plant):
+async def test_archived_plants_visible_with_filter(
+    client: AsyncClient, test_garden: Garden, test_plant: Plant
+):
     await client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/archive")
 
     response = await client.get(f"/api/v1/gardens/{test_garden.slug}/plants?archived=true")
@@ -148,7 +152,7 @@ async def test_archived_plant_retrievable_by_id(client: AsyncClient, test_garden
 async def test_active_and_archived_plants_separated(
     client: AsyncClient, test_garden: Garden, test_plant: Plant, session
 ):
-    active_plant = Plant(garden_id=test_garden.id, plant_type="herb", species="basil")
+    active_plant = Plant(garden_id=test_garden.id, plant_type=PlantType.HERB, species="basil")
     session.add(active_plant)
     await session.commit()
 
@@ -170,9 +174,7 @@ async def test_active_and_archived_plants_separated(
 async def test_non_member_cannot_archive_plant(
     session, second_user: User, test_garden: Garden, test_plant: Plant, second_client: AsyncClient
 ):
-    response = await second_client.post(
-        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/archive"
-    )
+    response = await second_client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/archive")
     assert response.status_code in (403, 404)
 
 
@@ -180,6 +182,7 @@ async def test_member_can_add_plant(
     session, second_user: User, test_garden: Garden, second_client: AsyncClient
 ):
     from app.models.garden_member import GardenMember, GardenMemberRole
+
     session.add(GardenMember(garden_id=test_garden.id, user_id=second_user.id, role=GardenMemberRole.MEMBER))
     await session.commit()
 
@@ -202,14 +205,14 @@ async def test_member_can_update_plant(member_client: AsyncClient, test_garden: 
 
 
 async def test_member_can_archive_plant(member_client: AsyncClient, test_garden: Garden, test_plant: Plant):
-    response = await member_client.post(
-        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/archive"
-    )
+    response = await member_client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/archive")
     assert response.status_code == 200
     assert response.json()["archived_at"] is not None
 
 
-async def test_member_can_unarchive_plant(member_client: AsyncClient, test_garden: Garden, test_plant: Plant):
+async def test_member_can_unarchive_plant(
+    member_client: AsyncClient, test_garden: Garden, test_plant: Plant
+):
     await member_client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/archive")
     response = await member_client.post(
         f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/unarchive"
@@ -218,10 +221,10 @@ async def test_member_can_unarchive_plant(member_client: AsyncClient, test_garde
     assert response.json()["archived_at"] is None
 
 
-async def test_member_cannot_delete_plant(member_client: AsyncClient, test_garden: Garden, test_plant: Plant):
-    response = await member_client.delete(
-        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}"
-    )
+async def test_member_cannot_delete_plant(
+    member_client: AsyncClient, test_garden: Garden, test_plant: Plant
+):
+    response = await member_client.delete(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}")
     assert response.status_code == 403
 
 
@@ -230,7 +233,9 @@ async def test_non_member_cannot_list_plants(second_client: AsyncClient, test_ga
     assert response.status_code == 403
 
 
-async def test_non_member_cannot_get_plant(second_client: AsyncClient, test_garden: Garden, test_plant: Plant):
+async def test_non_member_cannot_get_plant(
+    second_client: AsyncClient, test_garden: Garden, test_plant: Plant
+):
     response = await second_client.get(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}")
     assert response.status_code == 403
 
@@ -248,9 +253,7 @@ async def test_non_member_cannot_update_plant(
 async def test_non_member_cannot_delete_plant(
     second_client: AsyncClient, test_garden: Garden, test_plant: Plant
 ):
-    response = await second_client.delete(
-        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}"
-    )
+    response = await second_client.delete(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}")
     assert response.status_code == 403
 
 
@@ -278,9 +281,7 @@ _MOCK_CARE = PlantCareOutput(
 
 async def test_get_care_info(client: AsyncClient, test_garden: Garden, test_plant: Plant):
     with patch("app.api.v1.plants.get_plant_tips", new=AsyncMock(return_value=_MOCK_CARE)):
-        response = await client.post(
-            f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/care"
-        )
+        response = await client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/care")
     assert response.status_code == 200
     data = response.json()
     assert data["latin_name"] == "Solanum lycopersicum"
@@ -298,7 +299,5 @@ async def test_member_can_get_care_info(member_client: AsyncClient, test_garden:
 async def test_non_member_cannot_get_care_info(
     second_client: AsyncClient, test_garden: Garden, test_plant: Plant
 ):
-    response = await second_client.post(
-        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/care"
-    )
+    response = await second_client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/care")
     assert response.status_code == 403

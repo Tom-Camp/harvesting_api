@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.models.plant import CareInfo, NoteLabel, PlantType, UnitType
+from app.schemas.validators import reject_null, validate_past_aware_datetime
 
 
 class NoteCreate(BaseModel):
@@ -14,6 +15,9 @@ class NoteCreate(BaseModel):
 class NoteUpdate(BaseModel):
     note: str | None = None
     label: NoteLabel | None = None
+
+    # `note` is nullable on plant notes; `label` is not.
+    _not_null = field_validator("label", mode="before")(reject_null)
 
 
 class NoteRead(BaseModel):
@@ -48,6 +52,9 @@ class HarvestUpdate(BaseModel):
     created_at: datetime | None = None
     amount: int | None = None
     unit: UnitType | None = None
+
+    _not_null = field_validator("created_at", "amount", "unit", mode="before")(reject_null)
+    _created_at = field_validator("created_at")(validate_past_aware_datetime)
 
 
 class HarvestRead(BaseModel):

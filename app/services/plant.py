@@ -1,16 +1,20 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlmodel import select
 
-from app.models.plant import Harvest, Note, Plant, UnitType
+from app.models.plant import Harvest, Note, Plant
 from app.schemas.plant import HarvestCreate, HarvestUpdate, NoteCreate, NoteUpdate, PlantCreate, PlantUpdate
 
 
 def _plant_query(plant_id: UUID | None = None):
-    q = select(Plant).options(selectinload(Plant.notes), selectinload(Plant.harvests), selectinload(Plant.care_info))  # type: ignore[arg-type]
+    q = select(Plant).options(
+        selectinload(Plant.notes),  # type: ignore[arg-type]
+        selectinload(Plant.harvests),  # type: ignore[arg-type]
+        selectinload(Plant.care_info),  # type: ignore[arg-type]
+    )
     if plant_id is not None:
         q = q.where(Plant.id == plant_id)
     return q
@@ -21,7 +25,8 @@ async def create_plant(session: AsyncSession, garden_id: UUID, data: PlantCreate
     session.add(plant)
     await session.commit()
     result = await session.execute(_plant_query(plant.id))
-    return result.scalar_one()
+    loaded: Plant = result.scalar_one()
+    return loaded
 
 
 async def get_plants(session: AsyncSession, garden_id: UUID, archived: bool = False) -> list[Plant]:
@@ -45,7 +50,8 @@ async def update_plant(session: AsyncSession, plant: Plant, data: PlantUpdate) -
     session.add(plant)
     await session.commit()
     result = await session.execute(_plant_query(plant.id))
-    return result.scalar_one()
+    loaded: Plant = result.scalar_one()
+    return loaded
 
 
 async def delete_plant(session: AsyncSession, plant: Plant) -> None:
@@ -54,11 +60,12 @@ async def delete_plant(session: AsyncSession, plant: Plant) -> None:
 
 
 async def archive_plant(session: AsyncSession, plant: Plant) -> Plant:
-    plant.archived_at = datetime.now(timezone.utc)
+    plant.archived_at = datetime.now(UTC)
     session.add(plant)
     await session.commit()
     result = await session.execute(_plant_query(plant.id))
-    return result.scalar_one()
+    loaded: Plant = result.scalar_one()
+    return loaded
 
 
 async def unarchive_plant(session: AsyncSession, plant: Plant) -> Plant:
@@ -66,7 +73,8 @@ async def unarchive_plant(session: AsyncSession, plant: Plant) -> Plant:
     session.add(plant)
     await session.commit()
     result = await session.execute(_plant_query(plant.id))
-    return result.scalar_one()
+    loaded: Plant = result.scalar_one()
+    return loaded
 
 
 async def create_note(session: AsyncSession, plant_id: UUID, data: NoteCreate) -> Note:

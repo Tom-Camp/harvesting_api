@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -19,7 +19,7 @@ async def test_admin_can_invite_user(admin_client: AsyncClient):
     assert data["invited_email"] == "newuser@example.com"
     assert "token" not in data
     mock_send.assert_awaited_once()
-    to_email, invite_url, inviter_name = mock_send.call_args.args
+    to_email, invite_url, _inviter_name = mock_send.call_args.args
     assert to_email == "newuser@example.com"
     assert "register" in invite_url
 
@@ -32,12 +32,16 @@ async def test_non_admin_cannot_invite_user(client: AsyncClient):
     assert response.status_code == 403
 
 
-async def test_admin_can_list_invitations(admin_client: AsyncClient, session: AsyncSession, admin_user: User):
-    session.add(SiteInvitation(
-        invited_email="someone@example.com",
-        invited_by_user_id=admin_user.id,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
-    ))
+async def test_admin_can_list_invitations(
+    admin_client: AsyncClient, session: AsyncSession, admin_user: User
+):
+    session.add(
+        SiteInvitation(
+            invited_email="someone@example.com",
+            invited_by_user_id=admin_user.id,
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+        )
+    )
     await session.commit()
 
     response = await admin_client.get("/api/v1/admin/invitations")
@@ -57,7 +61,7 @@ async def test_register_with_valid_invitation(
     invitation = SiteInvitation(
         invited_email="invited@example.com",
         invited_by_user_id=admin_user.id,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
     )
     session.add(invitation)
     await session.commit()
@@ -83,12 +87,13 @@ async def test_register_with_valid_invitation_sets_active_status(
     unauthed_client: AsyncClient, session: AsyncSession, admin_user: User
 ):
     from sqlmodel import select
+
     from app.models.user import User as UserModel
 
     invitation = SiteInvitation(
         invited_email="active@example.com",
         invited_by_user_id=admin_user.id,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
     )
     session.add(invitation)
     await session.commit()
@@ -113,6 +118,7 @@ async def test_register_without_invitation_stays_pending(
     unauthed_client: AsyncClient, session: AsyncSession
 ):
     from sqlmodel import select
+
     from app.models.user import User as UserModel
 
     response = await unauthed_client.post(
@@ -150,7 +156,7 @@ async def test_register_with_expired_invitation(
     invitation = SiteInvitation(
         invited_email="expired@example.com",
         invited_by_user_id=admin_user.id,
-        expires_at=datetime.now(timezone.utc) - timedelta(days=1),
+        expires_at=datetime.now(UTC) - timedelta(days=1),
     )
     session.add(invitation)
     await session.commit()
@@ -174,8 +180,8 @@ async def test_register_with_already_used_invitation(
     invitation = SiteInvitation(
         invited_email="used@example.com",
         invited_by_user_id=admin_user.id,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
-        accepted_at=datetime.now(timezone.utc),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+        accepted_at=datetime.now(UTC),
     )
     session.add(invitation)
     await session.commit()
@@ -199,7 +205,7 @@ async def test_register_with_wrong_email_invitation(
     invitation = SiteInvitation(
         invited_email="correct@example.com",
         invited_by_user_id=admin_user.id,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
     )
     session.add(invitation)
     await session.commit()
