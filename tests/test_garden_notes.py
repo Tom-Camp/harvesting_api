@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
+import pytest
 from httpx import AsyncClient
 
 from app.models.garden import Garden
@@ -88,6 +89,24 @@ async def test_update_garden_note_created_at(client: AsyncClient, test_garden: G
 
     response = await client.get(f"/api/v1/gardens/{test_garden.slug}/notes/{note_id}")
     assert datetime.fromisoformat(response.json()["created_at"]).replace(tzinfo=UTC) == new_created_at
+
+
+@pytest.mark.parametrize("field", ["created_at", "note", "label"])
+async def test_update_garden_note_rejects_explicit_null(
+    client: AsyncClient, test_garden: Garden, field: str
+) -> None:
+    create = await client.post(f"/api/v1/gardens/{test_garden.slug}/notes", json={"note": "Original note"})
+    note_id = create.json()["id"]
+
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/notes/{note_id}",
+        json={field: None},
+    )
+
+    assert response.status_code == 422
+    assert field in response.text
+    get = await client.get(f"/api/v1/gardens/{test_garden.slug}/notes/{note_id}")
+    assert get.json()["note"] == "Original note"
 
 
 async def test_update_garden_note_not_found(client: AsyncClient, test_garden: Garden):
