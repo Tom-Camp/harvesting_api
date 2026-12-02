@@ -33,7 +33,7 @@ async def test_invite_member(client: AsyncClient, test_garden: Garden):
     assert data["invited_email"] == "newuser@example.com"
     assert "token" not in data
     mock_send.assert_awaited_once()
-    to_email, invite_url, garden_name, inviter_name = mock_send.call_args.args
+    to_email, invite_url, _garden_name, _inviter_name = mock_send.call_args.args
     assert to_email == "newuser@example.com"
     assert "accept-invitation" in invite_url
 
@@ -57,23 +57,17 @@ async def test_remove_member(
     session.add(GardenMember(garden_id=test_garden.id, user_id=second_user.id, role=GardenMemberRole.MEMBER))
     await session.commit()
 
-    response = await client.delete(
-        f"/api/v1/gardens/{test_garden.slug}/members/{second_user.id}"
-    )
+    response = await client.delete(f"/api/v1/gardens/{test_garden.slug}/members/{second_user.id}")
     assert response.status_code == 204
 
 
 async def test_remove_member_not_found(client: AsyncClient, test_garden: Garden):
-    response = await client.delete(
-        f"/api/v1/gardens/{test_garden.slug}/members/{uuid.uuid4()}"
-    )
+    response = await client.delete(f"/api/v1/gardens/{test_garden.slug}/members/{uuid.uuid4()}")
     assert response.status_code == 404
 
 
 async def test_cannot_remove_owner(client: AsyncClient, test_garden: Garden, test_user: User):
-    response = await client.delete(
-        f"/api/v1/gardens/{test_garden.slug}/members/{test_user.id}"
-    )
+    response = await client.delete(f"/api/v1/gardens/{test_garden.slug}/members/{test_user.id}")
     assert response.status_code == 400
 
 
@@ -87,9 +81,7 @@ async def test_non_owner_cannot_remove_member(
     session.add(GardenMember(garden_id=test_garden.id, user_id=second_user.id, role=GardenMemberRole.MEMBER))
     await session.commit()
 
-    response = await second_client.delete(
-        f"/api/v1/gardens/{test_garden.slug}/members/{test_user.id}"
-    )
+    response = await second_client.delete(f"/api/v1/gardens/{test_garden.slug}/members/{test_user.id}")
     assert response.status_code == 403
 
 
@@ -160,7 +152,5 @@ async def test_unauthenticated_cannot_invite_member(unauthed_client: AsyncClient
 async def test_unauthenticated_cannot_remove_member(
     unauthed_client: AsyncClient, test_garden: Garden, test_user: User
 ):
-    response = await unauthed_client.delete(
-        f"/api/v1/gardens/{test_garden.slug}/members/{test_user.id}"
-    )
+    response = await unauthed_client.delete(f"/api/v1/gardens/{test_garden.slug}/members/{test_user.id}")
     assert response.status_code == 401

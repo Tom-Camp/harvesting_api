@@ -1,5 +1,3 @@
-import uuid
-
 from httpx import AsyncClient
 
 from app.models.garden import Garden
@@ -7,7 +5,9 @@ from app.models.user import User
 
 
 async def test_create_garden(client: AsyncClient, test_user: User):
-    response = await client.post("/api/v1/gardens", json={"name": "Veggie Patch", "location": "Portland, OR"})
+    response = await client.post(
+        "/api/v1/gardens", json={"name": "Veggie Patch", "location": "Portland, OR"}
+    )
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "Veggie Patch"
@@ -18,7 +18,9 @@ async def test_create_garden(client: AsyncClient, test_user: User):
 
 async def test_create_garden_slug_auto_suffix(client: AsyncClient, test_garden: Garden):
     """Second garden with the same name gets an auto-suffixed slug."""
-    response = await client.post("/api/v1/gardens", json={"name": "My Test Garden", "location": "Denver, CO"})
+    response = await client.post(
+        "/api/v1/gardens", json={"name": "My Test Garden", "location": "Denver, CO"}
+    )
     assert response.status_code == 201
     assert response.json()["slug"] == "my-test-garden-2"
 
@@ -74,12 +76,11 @@ async def test_non_owner_cannot_update(
     session, second_user: User, test_garden: Garden, second_client: AsyncClient
 ):
     from app.models.garden_member import GardenMember, GardenMemberRole
+
     session.add(GardenMember(garden_id=test_garden.id, user_id=second_user.id, role=GardenMemberRole.MEMBER))
     await session.commit()
 
-    response = await second_client.patch(
-        f"/api/v1/gardens/{test_garden.slug}", json={"name": "Hijacked"}
-    )
+    response = await second_client.patch(f"/api/v1/gardens/{test_garden.slug}", json={"name": "Hijacked"})
     assert response.status_code == 403
 
 
@@ -95,6 +96,7 @@ async def test_non_owner_cannot_delete_garden(
     session, second_user: User, test_garden: Garden, second_client: AsyncClient
 ):
     from app.models.garden_member import GardenMember, GardenMemberRole
+
     session.add(GardenMember(garden_id=test_garden.id, user_id=second_user.id, role=GardenMemberRole.MEMBER))
     await session.commit()
 
@@ -143,9 +145,7 @@ async def test_unauthenticated_cannot_get_garden(unauthed_client: AsyncClient, t
 
 
 async def test_unauthenticated_cannot_update_garden(unauthed_client: AsyncClient, test_garden: Garden):
-    response = await unauthed_client.patch(
-        f"/api/v1/gardens/{test_garden.slug}", json={"name": "Hijacked"}
-    )
+    response = await unauthed_client.patch(f"/api/v1/gardens/{test_garden.slug}", json={"name": "Hijacked"})
     assert response.status_code == 401
 
 

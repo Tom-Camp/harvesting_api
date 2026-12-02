@@ -13,18 +13,17 @@ from collections.abc import AsyncGenerator
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
 
 from app.auth.dependencies import get_current_user, require_active_user
 from app.db import get_session
 from app.main import app
-from app.models.garden import Garden  # noqa: F401
-from app.models.garden_member import GardenMember, GardenMemberRole  # noqa: F401
-from app.models.plant import Plant  # noqa: F401
-from app.models.user import User, UserRole, UserStatus  # noqa: F401
+from app.models.garden import Garden
+from app.models.garden_member import GardenMember, GardenMemberRole
+from app.models.plant import Plant, PlantType
+from app.models.user import User, UserRole, UserStatus
 
 _TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
@@ -43,8 +42,8 @@ async def engine():
 
 
 @pytest_asyncio.fixture
-async def session(engine) -> AsyncGenerator[AsyncSession, None]:
-    _Session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+async def session(engine) -> AsyncGenerator[AsyncSession]:
+    _Session = async_sessionmaker(engine, expire_on_commit=False)
     async with _Session() as s:
         yield s
 
@@ -112,7 +111,9 @@ async def second_user(session: AsyncSession) -> User:
 
 @pytest_asyncio.fixture
 async def test_garden(session: AsyncSession, test_user: User) -> Garden:
-    garden = Garden(user_id=test_user.id, name="My Test Garden", slug="my-test-garden", location="Austin, TX")
+    garden = Garden(
+        user_id=test_user.id, name="My Test Garden", slug="my-test-garden", location="Austin, TX"
+    )
     session.add(garden)
     await session.flush()
     session.add(GardenMember(garden_id=garden.id, user_id=test_user.id, role=GardenMemberRole.OWNER))
@@ -124,7 +125,9 @@ async def test_garden(session: AsyncSession, test_user: User) -> Garden:
 
 @pytest_asyncio.fixture
 async def test_plant(session: AsyncSession, test_garden: Garden) -> Plant:
-    plant = Plant(garden_id=test_garden.id, plant_type="vegetable", species="tomato", variety="cherry")
+    plant = Plant(
+        garden_id=test_garden.id, plant_type=PlantType.VEGETABLE, species="tomato", variety="cherry"
+    )
     session.add(plant)
     await session.commit()
     await session.refresh(plant)
@@ -133,7 +136,7 @@ async def test_plant(session: AsyncSession, test_garden: Garden) -> Plant:
 
 
 def _session_override(engine):
-    _Session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    _Session = async_sessionmaker(engine, expire_on_commit=False)
 
     async def override():
         async with _Session() as s:
@@ -143,7 +146,7 @@ def _session_override(engine):
 
 
 @pytest_asyncio.fixture
-async def client(engine, test_user: User) -> AsyncGenerator[AsyncClient, None]:
+async def client(engine, test_user: User) -> AsyncGenerator[AsyncClient]:
     async def override_auth():
         return test_user
 
@@ -156,7 +159,7 @@ async def client(engine, test_user: User) -> AsyncGenerator[AsyncClient, None]:
 
 
 @pytest_asyncio.fixture
-async def admin_client(engine, admin_user: User) -> AsyncGenerator[AsyncClient, None]:
+async def admin_client(engine, admin_user: User) -> AsyncGenerator[AsyncClient]:
     async def override_auth():
         return admin_user
 
@@ -169,7 +172,7 @@ async def admin_client(engine, admin_user: User) -> AsyncGenerator[AsyncClient, 
 
 
 @pytest_asyncio.fixture
-async def second_client(engine, second_user: User) -> AsyncGenerator[AsyncClient, None]:
+async def second_client(engine, second_user: User) -> AsyncGenerator[AsyncClient]:
     async def override_auth():
         return second_user
 
@@ -182,7 +185,7 @@ async def second_client(engine, second_user: User) -> AsyncGenerator[AsyncClient
 
 
 @pytest_asyncio.fixture
-async def pending_client(engine, pending_user: User) -> AsyncGenerator[AsyncClient, None]:
+async def pending_client(engine, pending_user: User) -> AsyncGenerator[AsyncClient]:
     """Client for a user whose account is pending approval — require_active_user NOT overridden."""
 
     async def override_get_current_user():
@@ -198,7 +201,7 @@ async def pending_client(engine, pending_user: User) -> AsyncGenerator[AsyncClie
 @pytest_asyncio.fixture
 async def member_client(
     engine, session: AsyncSession, second_user: User, test_garden: Garden
-) -> AsyncGenerator[AsyncClient, None]:
+) -> AsyncGenerator[AsyncClient]:
     """Client for second_user as an explicit MEMBER (not owner) of test_garden."""
     session.add(GardenMember(garden_id=test_garden.id, user_id=second_user.id, role=GardenMemberRole.MEMBER))
     await session.commit()
@@ -215,7 +218,7 @@ async def member_client(
 
 
 @pytest_asyncio.fixture
-async def unauthed_client(engine) -> AsyncGenerator[AsyncClient, None]:
+async def unauthed_client(engine) -> AsyncGenerator[AsyncClient]:
     app.dependency_overrides[get_session] = _session_override(engine)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c

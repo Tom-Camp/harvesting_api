@@ -46,15 +46,19 @@ async def test_register_password_common_pattern(unauthed_client: AsyncClient):
 
 async def test_login_pending_user(unauthed_client: AsyncClient, session: AsyncSession):
     from app.services import user as user_service
+
     await user_service.create_user(
         session=session,
         user=UserCreate(
-            email="pending@example.com", username="pending", password="incorrect hoarse tattery pin",
-        )
+            email="pending@example.com",
+            username="pending",
+            password="incorrect hoarse tattery pin",
+        ),
     )
 
     response = await unauthed_client.post(
-        "/api/v1/auth/login", json={"email": "pending@example.com", "password": "incorrect hoarse tattery pin"}
+        "/api/v1/auth/login",
+        json={"email": "pending@example.com", "password": "incorrect hoarse tattery pin"},
     )
     assert response.status_code == 403
     assert "pending" in response.json()["detail"].lower()
@@ -67,15 +71,18 @@ async def test_login_success(unauthed_client: AsyncClient, session: AsyncSession
     user = await user_service.create_user(
         session=session,
         user=UserCreate(
-            email="active@example.com", username="active", password="incorrect hoarse tattery pin",
-        )
+            email="active@example.com",
+            username="active",
+            password="incorrect hoarse tattery pin",
+        ),
     )
     user.status = UserStatus.ACTIVE
     session.add(user)
     await session.commit()
 
     response = await unauthed_client.post(
-        "/api/v1/auth/login", json={"email": "active@example.com", "password": "incorrect hoarse tattery pin"}
+        "/api/v1/auth/login",
+        json={"email": "active@example.com", "password": "incorrect hoarse tattery pin"},
     )
     assert response.status_code == 200
     assert "access_token" in response.json()
@@ -88,8 +95,10 @@ async def test_login_records_first_and_last_login(unauthed_client: AsyncClient, 
     user = await user_service.create_user(
         session=session,
         user=UserCreate(
-            email="firstlogin@example.com", username="firstlogin", password="incorrect hoarse tattery pin",
-        )
+            email="firstlogin@example.com",
+            username="firstlogin",
+            password="incorrect hoarse tattery pin",
+        ),
     )
     user.status = UserStatus.ACTIVE
     session.add(user)
@@ -116,10 +125,13 @@ async def test_login_records_first_and_last_login(unauthed_client: AsyncClient, 
 
 async def test_login_wrong_password(unauthed_client: AsyncClient, session: AsyncSession):
     from app.services import user as user_service
+
     await user_service.create_user(
         session=session,
         user=UserCreate(
-            email="user@example.com", username="user", password="correct horse battery staple",
+            email="user@example.com",
+            username="user",
+            password="correct horse battery staple",
         ),
     )
 

@@ -16,7 +16,7 @@ def configure_logging(log_level: str = "INFO", json_logs: bool = False) -> None:
     ]
 
     if json_logs:
-        processors = [
+        processors: list[structlog.types.Processor] = [
             *shared_processors,
             structlog.processors.format_exc_info,
             structlog.processors.JSONRenderer(),

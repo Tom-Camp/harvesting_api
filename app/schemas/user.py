@@ -5,10 +5,9 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from zxcvbn import zxcvbn
 
-_USERNAME_RE = re.compile(r"^[a-z0-9_-]{3,30}$")
-
 from app.models.user import UserRole, UserStatus
 
+_USERNAME_RE = re.compile(r"^[a-z0-9_-]{3,30}$")
 _MIN_ZXCVBN_SCORE = 3
 
 
@@ -39,7 +38,7 @@ class UserCreate(BaseModel):
     @classmethod
     def validate_username(cls, v: str | None) -> str | None:
         if v is not None and not _USERNAME_RE.match(v):
-            raise ValueError("Username must be 3–30 characters: lowercase letters, digits, _ or -")
+            raise ValueError("Username must be 3–30 characters: lowercase letters, digits, _ or -")  # noqa: RUF001
         return v
 
 
@@ -58,7 +57,7 @@ class UserUpdate(BaseModel):
     @classmethod
     def validate_username(cls, v: str | None) -> str | None:
         if v is not None and not _USERNAME_RE.match(v):
-            raise ValueError("Username must be 3–30 characters: letters, digits, _ or -")
+            raise ValueError("Username must be 3–30 characters: letters, digits, _ or -")  # noqa: RUF001
         return v
 
 
@@ -85,7 +84,7 @@ class UserRead(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105  # OAuth token type, not a secret
 
 
 class ForgotPasswordRequest(BaseModel):

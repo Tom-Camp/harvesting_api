@@ -5,7 +5,7 @@ import structlog
 from fastapi import HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
+from sqlmodel import col, select
 
 from app.auth.passwords import hash_password, verify_password
 from app.models.user import User, UserRole, UserStatus
@@ -20,7 +20,6 @@ def _maybe_bootstrap_admin(user: User) -> None:
     if settings.admin_email and user.email.lower() == settings.admin_email.lower():
         user.status = UserStatus.ACTIVE
         user.role = UserRole.ADMIN
-
 
 
 async def create_user(
@@ -45,7 +44,7 @@ async def create_user(
 
 async def authenticate(session: AsyncSession, user_data: UserLogin) -> User | None:
     result = await session.execute(select(User).where(User.email == user_data.email))
-    user = result.scalar_one_or_none()
+    user: User | None = result.scalar_one_or_none()
     if not user or not user.password_hash:
         return None
     if not verify_password(user_data.password, user.password_hash):
@@ -69,7 +68,7 @@ async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User | None:
 
 
 async def list_users(session: AsyncSession) -> list[User]:
-    result = await session.execute(select(User).order_by(User.created_at))
+    result = await session.execute(select(User).order_by(col(User.created_at)))
     return list(result.scalars().all())
 
 

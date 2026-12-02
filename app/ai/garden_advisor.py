@@ -27,13 +27,15 @@ async def get_latin_name(
     variety: str | None = None,
 ) -> str | None:
     plant_desc = f"{variety} {species}" if variety else species
-    agent: Agent = Agent(
+    agent = Agent(
         model=model,
         output_type=LatinNameOutput,
         instructions="You are a botanist. Return only the scientific Latin name for the given plant.",
         retries=3,
     )
-    result = await agent.run(user_prompt=f"What is the scientific Latin name for {plant_desc} ({plant_type})?")
+    result = await agent.run(
+        user_prompt=f"What is the scientific Latin name for {plant_desc} ({plant_type})?"
+    )
     return result.output.latin_name
 
 
@@ -49,6 +51,7 @@ Care: watering, sunlight, fertilising, and common pests or diseases that affect 
 Harvesting: how to tell when {plant} is ready to harvest and how to harvest it correctly.
 """
 
+
 async def get_plant_tips(
     plant_type: str,
     species: str,
@@ -59,7 +62,7 @@ async def get_plant_tips(
     location_desc = f" in {location}" if location else ""
     prompt = get_prompt(plant=plant_desc, location=location_desc)
 
-    agent: Agent = Agent(
+    agent = Agent(
         model=model,
         output_type=PlantCareOutput,
         instructions=(

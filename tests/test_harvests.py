@@ -4,7 +4,6 @@ from httpx import AsyncClient
 
 from app.models.garden import Garden
 from app.models.plant import Plant
-from app.models.user import User
 
 
 async def test_add_harvest(client: AsyncClient, test_garden: Garden, test_plant: Plant):

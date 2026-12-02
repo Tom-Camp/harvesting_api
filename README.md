@@ -1,4 +1,4 @@
-# 🌱 🍅 🫛 harvesting.food 🥒 🫐 🥦
+# 🍅 harvesting.food 🥒 🫐 🥦
 
 An AI-powered garden management API. Users build a personal garden by adding plants, and Google Gemini provides tailored
 advice on planting, care, and harvesting based on the user's location.
@@ -210,17 +210,24 @@ Response:
 
 ### Code quality
 
-Pre-commit hooks run automatically on `git commit`. Install them once:
+Git hooks run automatically on `git commit`, using [prek](https://prek.j178.dev) (a faster, drop-in
+replacement for pre-commit). prek is a dev dependency pinned in `uv.lock` and reads `.pre-commit-config.yaml`.
+Install the hooks once (this sets up both the `pre-commit` and the commitizen `commit-msg` hooks):
 
 ```shell
-uv run pre-commit install
+uv run prek install
 ```
 
-Run manually against all files:
+If you previously installed hooks with pre-commit, replace them with `uv run prek install --overwrite`.
+
+Run manually against all files (the pre-commit-hooks checks, ruff, ruff-format and mypy):
 
 ```shell
-uv run pre-commit run --all-files
+uv run prek run --all-files
 ```
+
+Ruff's `S` (flake8-bandit) rules cover Bandit's checks locally; Bandit itself still runs in CI via the
+Argus security scan workflow.
 
 ### Tests
 
@@ -249,3 +256,7 @@ uv run alembic upgrade head
 # Rollback one revision
 uv run alembic downgrade -1
 ```
+
+## License
+
+[AGPL](LICENSE) © Tom Camp
