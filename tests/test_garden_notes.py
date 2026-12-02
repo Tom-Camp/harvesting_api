@@ -1,9 +1,20 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
+import pytest
 from httpx import AsyncClient
 
 from app.models.garden import Garden
+
+
+def _instant(value: str) -> datetime:
+    """Parse a response timestamp as an aware datetime for instant comparison.
+
+    Postgres returns an offset; the SQLite test DB drops it, but values are normalized
+    to UTC before storage, so a naive value here is UTC.
+    """
+    parsed = datetime.fromisoformat(value)
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
 async def test_add_garden_note(client: AsyncClient, test_garden: Garden):
@@ -83,11 +94,84 @@ async def test_update_garden_note_created_at(client: AsyncClient, test_garden: G
         json={"created_at": new_created_at.isoformat()},
     )
     assert response.status_code == 200
-    data = response.json()
-    assert datetime.fromisoformat(data["created_at"]).replace(tzinfo=UTC) == new_created_at
+    assert _instant(response.json()["created_at"]) == new_created_at
 
     response = await client.get(f"/api/v1/gardens/{test_garden.slug}/notes/{note_id}")
-    assert datetime.fromisoformat(response.json()["created_at"]).replace(tzinfo=UTC) == new_created_at
+    assert _instant(response.json()["created_at"]) == new_created_at
+
+
+async def test_update_garden_note_created_at_non_utc_offset(client: AsyncClient, test_garden: Garden):
+    create = await client.post(f"/api/v1/gardens/{test_garden.slug}/notes", json={"note": "Offset note"})
+    note_id = create.json()["id"]
+
+    new_created_at = datetime(2020, 1, 15, 12, 0, tzinfo=timezone(timedelta(hours=5)))
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/notes/{note_id}",
+        json={"created_at": new_created_at.isoformat()},
+    )
+    assert response.status_code == 200
+    assert _instant(response.json()["created_at"]) == new_created_at
+
+    response = await client.get(f"/api/v1/gardens/{test_garden.slug}/notes/{note_id}")
+    assert _instant(response.json()["created_at"]) == new_created_at
+
+
+@pytest.mark.parametrize("field", ["created_at", "note", "label"])
+async def test_update_garden_note_null_field_rejected(client: AsyncClient, test_garden: Garden, field: str):
+    create = await client.post(
+        f"/api/v1/gardens/{test_garden.slug}/notes", json={"note": "Keep me", "label": "pest"}
+    )
+    original = create.json()
+
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/notes/{original['id']}",
+        json={field: None},
+    )
+    assert response.status_code == 422
+
+    response = await client.get(f"/api/v1/gardens/{test_garden.slug}/notes/{original['id']}")
+    assert response.json() == original
+
+
+@pytest.mark.parametrize(
+    "created_at",
+    [
+        (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "2020-01-15T12:00:00",
+    ],
+    ids=["future", "naive"],
+)
+async def test_update_garden_note_invalid_created_at(
+    client: AsyncClient, test_garden: Garden, created_at: str
+):
+    create = await client.post(f"/api/v1/gardens/{test_garden.slug}/notes", json={"note": "Keep me"})
+    original = create.json()
+
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/notes/{original['id']}",
+        json={"created_at": created_at},
+    )
+    assert response.status_code == 422
+
+    response = await client.get(f"/api/v1/gardens/{test_garden.slug}/notes/{original['id']}")
+    assert response.json() == original
+
+
+async def test_update_garden_note_omitted_fields_unchanged(client: AsyncClient, test_garden: Garden):
+    create = await client.post(
+        f"/api/v1/gardens/{test_garden.slug}/notes", json={"note": "Original", "label": "pest"}
+    )
+    original = create.json()
+
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/notes/{original['id']}",
+        json={"note": "Changed"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["note"] == "Changed"
+    assert data["label"] == original["label"]
+    assert data["created_at"] == original["created_at"]
 
 
 async def test_update_garden_note_not_found(client: AsyncClient, test_garden: Garden):

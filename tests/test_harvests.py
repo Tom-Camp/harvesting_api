@@ -1,5 +1,6 @@
 import uuid
 
+import pytest
 from httpx import AsyncClient
 
 from app.models.garden import Garden
@@ -186,3 +187,30 @@ async def test_unauthenticated_cannot_add_harvest(
         json={"amount": 1, "unit": "kg"},
     )
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"created_at": None},
+        {"amount": None},
+        {"unit": None},
+        {"created_at": "2020-01-15T12:00:00"},
+        {"created_at": "2999-01-01T00:00:00Z"},
+    ],
+    ids=["null-created_at", "null-amount", "null-unit", "naive-created_at", "future-created_at"],
+)
+async def test_update_harvest_invalid_body(
+    client: AsyncClient, test_garden: Garden, test_plant: Plant, body: dict
+):
+    create = await client.post(
+        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/harvests",
+        json={"amount": 3, "unit": "kg"},
+    )
+    harvest_id = create.json()["id"]
+
+    response = await client.patch(
+        f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/harvests/{harvest_id}",
+        json=body,
+    )
+    assert response.status_code == 422
