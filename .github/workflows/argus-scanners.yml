@@ -89,7 +89,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Download all scanner summaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: scanner-summary-*
           path: scanner-summaries/
