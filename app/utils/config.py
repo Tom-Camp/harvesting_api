@@ -5,6 +5,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    # Only "development" unlocks dev-only tooling (scripts/seed_dev_data.py); defaults to fail closed.
+    environment: str = "production"
+
     cors_origins: list[str] | None = None
     postgres_user: str
     postgres_password: str

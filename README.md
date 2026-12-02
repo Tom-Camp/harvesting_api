@@ -57,6 +57,35 @@ uv run uvicorn app.main:app --reload
 
 API docs are available at [http://localhost:8000/docs](http://localhost:8000/docs).
 
+### 6. (Optional) Seed sample data
+
+Fill the local database with sample users, gardens (one shared between two users), plants, notes, harvests,
+canned care info, and pending site and garden invitations, so you don't have to register and approve users by hand:
+
+```shell
+docker compose up -d db
+uv run alembic upgrade head
+uv run python -m scripts.seed_dev_data
+```
+
+- To protect production, the script runs only when all three of these settings, read from `.env` or the
+  environment, point to a local dev database:
+  - `ENVIRONMENT=development` (the setting defaults to `production`)
+  - `POSTGRES_HOST` is local (`localhost`, `127.0.0.1`, `::1` or `db`)
+  - `POSTGRES_DB` ends in `_dev`, such as the `harvest_food_dev` in `.env.example`
+
+  If your existing local database has another name, create a `_dev` database (or remove the `postgres_data`
+  volume so `docker compose` creates a new one), then run the migrations against it.
+- You can run it again safely. Records that already exist are skipped, seed accounts get their dev password,
+  role and status back, and expired or used seed invitations are reopened. Add `--reset` to delete the seed
+  users and everything they own first. Other data is not touched.
+- If an account outside the seed data already uses a seed username (`admin`, `alice`, `bob`, `carol` or
+  `pending`), the script stops and names that account.
+- Every seed account uses the same dev-only password, which the script prints at the end of the run, along
+  with the logins (`admin@example.com`, `alice@example.com`, `bob@example.com`, `carol@example.com`, and
+  `pending@example.com`, which is still waiting for approval).
+- The script makes no Anthropic API calls and is not included in the production Docker image.
+
 ---
 
 ## User Workflows

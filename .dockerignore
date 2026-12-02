@@ -10,3 +10,5 @@ __pycache__
 tests/
 .env
 *.md
+scripts/__init__.py
+scripts/seed_dev_data.py
