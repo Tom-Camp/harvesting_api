@@ -4,12 +4,17 @@ Usage (migrations must already be applied)::
 
     docker compose up -d db
     uv run alembic upgrade head
-    ENVIRONMENT=development uv run python -m scripts.seed_dev_data
-    # or: uv run python -m scripts.seed_dev_data --i-know-this-is-dev [--reset]
+    uv run python -m scripts.seed_dev_data [--reset]
 
-The script refuses to run unless explicitly told it is pointed at a dev database, and only
-against a local Postgres host. Re-running it is safe: every record is looked up by a natural key
-(email, garden owner + name, plant species + variety, ...) before being created. ``--reset``
+The script refuses to run unless all of these hold (read from ``.env`` / the environment):
+
+- ``ENVIRONMENT=development``
+- ``POSTGRES_HOST`` is local (localhost, 127.0.0.1, ::1 or db)
+- ``POSTGRES_DB`` ends in ``_dev``
+
+Re-running it is safe: every record is looked up by a natural key (email, garden owner + name,
+plant species + variety, ...) before being created. Existing seed users get their dev password,
+role and status re-applied, and expired or used seed invitations are reopened. ``--reset``
 deletes only the data owned by the seed users before seeding again.
 
 This file is excluded from the production Docker image (see ``.dockerignore``).
@@ -17,17 +22,18 @@ This file is excluded from the production Docker image (see ``.dockerignore``).
 
 import argparse
 import asyncio
-import os
 import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import delete, inspect
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import SQLModel, col, select
 
 import app.models  # noqa: F401  (registers every table on SQLModel.metadata)
+from app.auth.passwords import hash_password, verify_password
 from app.models.garden import Garden, GardenNote
 from app.models.garden_member import GardenInvitation, GardenMember, GardenMemberRole
 from app.models.password_reset import PasswordResetToken
@@ -42,7 +48,13 @@ from app.services.site_invitation import create_site_invitation
 from app.services.user import create_user
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
-DEV_FLAG = "--i-know-this-is-dev"
+DEV_DB_SUFFIX = "_dev"
+INVITATION_TTL = timedelta(days=7)
+
+
+class SeedError(RuntimeError):
+    pass
+
 
 # Dev-only credentials. Never reuse these anywhere real.
 DEV_PASSWORD = "seed-Garden-Dev-2026!"  # noqa: S105
@@ -268,7 +280,26 @@ async def _get_or_create_user(session: AsyncSession, spec: SeedUser, summary: Se
     result = await session.execute(select(User).where(User.email == spec.email))
     user: User | None = result.scalar_one_or_none()
     if user is not None:
+        # Re-apply the seed's login, role and status so the printed summary stays true.
+        password_ok = user.password_hash is not None and verify_password(DEV_PASSWORD, user.password_hash)
+        if password_ok and user.role == spec.role and user.status == spec.status:
+            return user
+        if not password_ok:
+            user.password_hash = hash_password(DEV_PASSWORD)
+        user.role = spec.role
+        user.status = spec.status
+        session.add(user)
+        await session.commit()
+        summary.add("users_restored")
         return user
+
+    result = await session.execute(select(User).where(User.username == spec.username))
+    taken: User | None = result.scalar_one_or_none()
+    if taken is not None:
+        raise SeedError(
+            f"Username {spec.username!r} is already used by {taken.email}. Rename or delete that "
+            f"account before seeding (seed user {spec.email} needs this username)."
+        )
     user = await create_user(
         session,
         UserCreate(
@@ -309,8 +340,12 @@ async def _seed_plant(session: AsyncSession, garden_id: UUID, spec: SeedPlant, s
         latin_name=spec.latin_name,
         plot=spec.plot,
         harvest_unit=spec.harvest_unit,
-        planted_date=now - timedelta(days=spec.planted_days_ago) if spec.planted_days_ago else None,
-        archived_at=now - timedelta(days=spec.archived_days_ago) if spec.archived_days_ago else None,
+        planted_date=now - timedelta(days=spec.planted_days_ago)
+        if spec.planted_days_ago is not None
+        else None,
+        archived_at=now - timedelta(days=spec.archived_days_ago)
+        if spec.archived_days_ago is not None
+        else None,
     )
     session.add(plant)
     await session.flush()
@@ -377,30 +412,58 @@ async def _seed_garden(
     return garden
 
 
+def _invitation_needs_refresh(expires_at: datetime, accepted_at: datetime | None, now: datetime) -> bool:
+    if expires_at.tzinfo is None:  # SQLite drops tzinfo
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return accepted_at is not None or expires_at <= now
+
+
 async def _seed_invitations(
     session: AsyncSession, users: dict[str, User], gardens: list[Garden], summary: SeedSummary
 ) -> None:
+    now = datetime.now(UTC)
     admin = users[ADMIN.email]
     result = await session.execute(
-        select(SiteInvitation).where(SiteInvitation.invited_email == SITE_INVITE_EMAIL)
+        select(SiteInvitation)
+        .where(SiteInvitation.invited_email == SITE_INVITE_EMAIL)
+        .order_by(col(SiteInvitation.created_at).desc())
     )
-    if result.scalar_one_or_none() is None:
+    site_invite: SiteInvitation | None = result.scalars().first()
+    if site_invite is None:
         await create_site_invitation(session, SITE_INVITE_EMAIL, admin.id)
         summary.add("site_invitations")
+    elif _invitation_needs_refresh(site_invite.expires_at, site_invite.accepted_at, now):
+        site_invite.expires_at = now + INVITATION_TTL
+        site_invite.accepted_at = None
+        session.add(site_invite)
+        await session.commit()
+        summary.add("invitations_reopened")
 
     garden = gardens[0]
     result = await session.execute(
-        select(GardenInvitation).where(
+        select(GardenInvitation)
+        .where(
             GardenInvitation.garden_id == garden.id, GardenInvitation.invited_email == GARDEN_INVITE_EMAIL
         )
+        .order_by(col(GardenInvitation.created_at).desc())
     )
-    if result.scalar_one_or_none() is None:
+    garden_invite: GardenInvitation | None = result.scalars().first()
+    if garden_invite is None:
         await create_invitation(session, garden.id, garden.user_id, GARDEN_INVITE_EMAIL)
         summary.add("garden_invitations")
+    elif _invitation_needs_refresh(garden_invite.expires_at, garden_invite.accepted_at, now):
+        garden_invite.expires_at = now + INVITATION_TTL
+        garden_invite.accepted_at = None
+        session.add(garden_invite)
+        await session.commit()
+        summary.add("invitations_reopened")
 
 
 async def seed(session: AsyncSession) -> SeedSummary:
-    """Create the sample data, skipping anything that already exists."""
+    """Create the sample data, skipping anything that already exists.
+
+    Raises SeedError if a seed username is taken by a different account.
+    """
     summary = SeedSummary()
     users = {spec.email: await _get_or_create_user(session, spec, summary) for spec in SEED_USERS}
     gardens = [await _seed_garden(session, spec, users, summary) for spec in SEED_GARDENS]
@@ -436,19 +499,21 @@ async def reset(session: AsyncSession) -> None:
 # --------------------------------------------------------------------------------------------
 
 
-class SeedError(RuntimeError):
-    pass
+def check_safe_to_run(*, environment: str, db_host: str, db_name: str) -> None:
+    """Raise SeedError unless the settings clearly describe a local development database.
 
-
-def check_safe_to_run(*, dev_flag: bool, environment: str | None, db_host: str) -> None:
-    """Raise SeedError unless explicitly marked as dev and pointed at a local database."""
-    if not dev_flag and (environment or "").lower() != "development":
-        raise SeedError(f"Refusing to seed: set ENVIRONMENT=development or pass {DEV_FLAG}.")
+    A local host alone is not enough: production runs Postgres on the same server as the API,
+    so its POSTGRES_HOST can be 127.0.0.1 too. The database name must also be a dev one.
+    """
+    if environment.lower() != "development":
+        raise SeedError(f"Refusing to seed: ENVIRONMENT is {environment!r}, not 'development'.")
     if db_host.lower() not in LOCAL_HOSTS:
         raise SeedError(
             f"Refusing to seed: POSTGRES_HOST={db_host!r} does not look local "
             f"(expected one of {', '.join(sorted(LOCAL_HOSTS))})."
         )
+    if not db_name.lower().endswith(DEV_DB_SUFFIX):
+        raise SeedError(f"Refusing to seed: POSTGRES_DB={db_name!r} does not end in {DEV_DB_SUFFIX!r}.")
 
 
 async def check_tables_exist(engine: AsyncEngine) -> None:
@@ -464,11 +529,11 @@ async def check_tables_exist(engine: AsyncEngine) -> None:
 
 def _print_summary(summary: SeedSummary) -> None:
     if summary.created:
-        print("Created:")
+        print("Changes:")
         for kind, n in sorted(summary.created.items()):
             print(f"  {kind:<20} {n}")
     else:
-        print("Nothing to create: seed data already present.")
+        print("Nothing to do: seed data already present and up to date.")
     print(f"\nDev logins (password for all: {DEV_PASSWORD}):")
     for spec in SEED_USERS:
         print(f"  {spec.email:<22} {spec.role.value:<6} {spec.status.value}")
@@ -495,7 +560,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument(DEV_FLAG, dest="dev", action="store_true", help="confirm this is a dev database")
     parser.add_argument("--reset", action="store_true", help="delete existing seed data before seeding")
     args = parser.parse_args(argv)
 
@@ -503,11 +567,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         check_safe_to_run(
-            dev_flag=args.dev, environment=os.environ.get("ENVIRONMENT"), db_host=settings.postgres_host
+            environment=settings.environment,
+            db_host=settings.postgres_host,
+            db_name=settings.postgres_db,
         )
         asyncio.run(_main(args.reset))
     except SeedError as exc:
         print(exc, file=sys.stderr)
+        return 1
+    except (SQLAlchemyError, OSError) as exc:
+        print(f"Seeding failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print("Is Postgres running (`docker compose up -d db`) and is .env correct?", file=sys.stderr)
         return 1
     return 0
 

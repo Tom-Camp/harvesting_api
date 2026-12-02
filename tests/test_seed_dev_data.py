@@ -1,14 +1,17 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel, select
 
-from app.auth.passwords import verify_password
+from app.auth.passwords import hash_password, verify_password
 from app.models.garden import Garden, GardenNote
 from app.models.garden_member import GardenInvitation, GardenMember, GardenMemberRole
-from app.models.plant import CareInfo, Harvest, Note, Plant
+from app.models.plant import CareInfo, Harvest, Note, Plant, PlantType
 from app.models.site_invitation import SiteInvitation
 from app.models.user import User, UserRole, UserStatus
+from app.utils.config import Settings
 from scripts.seed_dev_data import (
     DEV_PASSWORD,
     SeedError,
@@ -109,22 +112,86 @@ async def test_check_tables_exist_fails_without_migrations():
 
 
 @pytest.mark.parametrize(
-    ("dev_flag", "environment", "host"),
+    ("environment", "host", "db_name"),
     [
-        (False, None, "localhost"),
-        (False, "production", "localhost"),
-        (True, None, "db.example.com"),
-        (False, "development", "10.0.0.5"),
+        ("production", "localhost", "harvest_food_dev"),
+        ("", "localhost", "harvest_food_dev"),
+        ("development", "db.example.com", "harvest_food_dev"),
+        ("development", "10.0.0.5", "harvest_food_dev"),
+        # Production Postgres can be on 127.0.0.1 too; the DB name must still be a dev one.
+        ("development", "127.0.0.1", "harvest_food"),
+        ("development", "localhost", "harvest_dev_backup"),
     ],
 )
-def test_check_safe_to_run_refuses(dev_flag: bool, environment: str | None, host: str):
-    with pytest.raises(SeedError):
-        check_safe_to_run(dev_flag=dev_flag, environment=environment, db_host=host)
+def test_check_safe_to_run_refuses(environment: str, host: str, db_name: str):
+    with pytest.raises(SeedError, match="Refusing to seed"):
+        check_safe_to_run(environment=environment, db_host=host, db_name=db_name)
 
 
 @pytest.mark.parametrize(
-    ("dev_flag", "environment", "host"),
-    [(True, None, "localhost"), (False, "development", "127.0.0.1"), (False, "Development", "db")],
+    ("environment", "host", "db_name"),
+    [
+        ("development", "localhost", "harvest_food_dev"),
+        ("Development", "127.0.0.1", "HARVEST_DEV"),
+        ("development", "db", "x_dev"),
+    ],
 )
-def test_check_safe_to_run_allows(dev_flag: bool, environment: str | None, host: str):
-    check_safe_to_run(dev_flag=dev_flag, environment=environment, db_host=host)
+def test_check_safe_to_run_allows(environment: str, host: str, db_name: str):
+    check_safe_to_run(environment=environment, db_host=host, db_name=db_name)
+
+
+def test_settings_environment_defaults_to_production():
+    assert Settings.model_fields["environment"].default == "production"
+
+
+async def test_seed_refuses_when_username_taken(session: AsyncSession):
+    session.add(User(email="someone@example.com", username="alice", status=UserStatus.ACTIVE))
+    await session.commit()
+
+    with pytest.raises(SeedError, match=r"'alice' is already used by someone@example\.com"):
+        await seed(session)
+
+
+async def test_seed_restores_existing_seed_users(session: AsyncSession):
+    await seed(session)
+    pending = (await session.execute(select(User).where(User.email == "pending@example.com"))).scalar_one()
+    pending.status = UserStatus.ACTIVE
+    pending.password_hash = hash_password("something-else-entirely-9!")
+    await session.commit()
+
+    summary = await seed(session)
+
+    assert summary.created == {"users_restored": 1}
+    await session.refresh(pending)
+    assert pending.status == UserStatus.PENDING
+    assert pending.password_hash is not None
+    assert verify_password(DEV_PASSWORD, pending.password_hash)
+
+
+async def test_seed_reopens_expired_and_accepted_invitations(session: AsyncSession):
+    await seed(session)
+    site_invite = (await session.execute(select(SiteInvitation))).scalar_one()
+    garden_invite = (await session.execute(select(GardenInvitation))).scalar_one()
+    site_invite.expires_at = datetime.now(UTC) - timedelta(days=3)
+    garden_invite.accepted_at = datetime.now(UTC)
+    await session.commit()
+
+    summary = await seed(session)
+
+    assert summary.created == {"invitations_reopened": 2}
+    assert (await _counts(session))[SiteInvitation] == 1
+    await session.refresh(site_invite)
+    await session.refresh(garden_invite)
+    assert site_invite.expires_at.replace(tzinfo=UTC) > datetime.now(UTC)
+    assert garden_invite.accepted_at is None
+
+
+async def test_zero_days_ago_sets_dates(session: AsyncSession, test_garden: Garden):
+    from scripts.seed_dev_data import SeedPlant, SeedSummary, _seed_plant
+
+    spec = SeedPlant(PlantType.HERB, "chive", planted_days_ago=0, archived_days_ago=0)
+    await _seed_plant(session, test_garden.id, spec, SeedSummary())
+
+    plant = (await session.execute(select(Plant).where(Plant.species == "chive"))).scalar_one()
+    assert plant.planted_date is not None
+    assert plant.archived_at is not None
