@@ -57,6 +57,26 @@ uv run uvicorn app.main:app --reload
 
 API docs are available at [http://localhost:8000/docs](http://localhost:8000/docs).
 
+### 6. (Optional) Seed sample data
+
+Fill the local database with sample users, gardens (one shared between two users), plants, notes, harvests,
+canned care info, and pending site and garden invitations, so you don't have to register and approve users by hand:
+
+```shell
+docker compose up -d db
+uv run alembic upgrade head
+uv run python -m scripts.seed_dev_data --i-know-this-is-dev
+```
+
+- The script only runs when you pass `--i-know-this-is-dev` or set `ENVIRONMENT=development`, and only when
+  `POSTGRES_HOST` is local (`localhost`, `127.0.0.1`, `::1` or `db`).
+- You can run it again safely: records that already exist are skipped. Add `--reset` to delete the seed users
+  and everything they own first. Other data is not touched.
+- Every seed account uses the same dev-only password, which the script prints at the end of the run, along
+  with the logins (`admin@example.com`, `alice@example.com`, `bob@example.com`, `carol@example.com`, and
+  `pending@example.com`, which is still waiting for approval).
+- The script makes no Anthropic API calls and is not included in the production Docker image.
+
 ---
 
 ## User Workflows
