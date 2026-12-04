@@ -1,6 +1,8 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,6 +70,22 @@ async def test_forgot_password_email_failure_still_200(unauthed_client: AsyncCli
         )
 
     assert response.status_code == 200
+
+
+async def test_forgot_password_email_failure_logs_user_id_not_email(
+    unauthed_client: AsyncClient, session: AsyncSession, caplog: pytest.LogCaptureFixture
+):
+    """The failure log must not hold the address: it is personal data and reveals the account exists."""
+    user = await _active_user(session)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.v1.auth"),
+        patch("app.api.v1.auth.send_password_reset_email", new=AsyncMock(side_effect=Exception("down"))),
+    ):
+        await unauthed_client.post("/api/v1/auth/forgot-password", json={"email": "reset@example.com"})
+
+    assert str(user.id) in caplog.text
+    assert "reset@example.com" not in caplog.text
 
 
 # ---------------------------------------------------------------------------

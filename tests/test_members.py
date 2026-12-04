@@ -1,6 +1,8 @@
+import logging
 import uuid
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -154,3 +156,19 @@ async def test_unauthenticated_cannot_remove_member(
 ):
     response = await unauthed_client.delete(f"/api/v1/gardens/{test_garden.slug}/members/{test_user.id}")
     assert response.status_code == 401
+
+
+async def test_invite_member_email_failure_logs_invitation_id_not_email(
+    client: AsyncClient, test_garden: Garden, caplog: pytest.LogCaptureFixture
+):
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.v1.members"),
+        patch("app.api.v1.members.send_invitation_email", new=AsyncMock(side_effect=Exception("down"))),
+    ):
+        response = await client.post(
+            f"/api/v1/gardens/{test_garden.slug}/members/invite",
+            json={"email": "newuser@example.com"},
+        )
+    assert response.status_code == 201
+    assert response.json()["id"] in caplog.text
+    assert "newuser@example.com" not in caplog.text

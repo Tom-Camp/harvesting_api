@@ -93,7 +93,7 @@ async def forgot_password(
             reset_url = f"{settings.app_base_url}/reset-password?token={token.token}"
             await send_password_reset_email(user.email, reset_url)
         except Exception:
-            logger.exception("Failed to send password reset email to %s", user.email)
+            logger.exception("Password reset email failed for user_id=%s", user.id)
     return {"message": "If that email is registered you will receive a reset link shortly."}
 
 
