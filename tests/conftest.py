@@ -8,6 +8,9 @@ os.environ.setdefault("GEMINI_API_KEY", "test-key")
 os.environ.setdefault("GOOGLE_CLIENT_ID", "test-client-id")
 os.environ.setdefault("GOOGLE_CLIENT_SECRET", "test-secret")
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-at-least-32-chars-long!")
+# Required by app.utils.config.Settings; without these the suite only passes where a local .env sets them.
+os.environ.setdefault("GITHUB_TOKEN", "test-token")
+os.environ.setdefault("GITHUB_REPO", "test/repo")
 
 from collections.abc import AsyncGenerator
 
