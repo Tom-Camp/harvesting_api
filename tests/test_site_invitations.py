@@ -5,9 +5,11 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
 
 from app.models.site_invitation import SiteInvitation
-from app.models.user import User, UserStatus
+from app.models.user import User, UserRole, UserStatus
+from app.utils.config import settings
 
 
 async def test_admin_can_invite_user(admin_client: AsyncClient):
@@ -116,13 +118,12 @@ async def test_register_with_valid_invitation_sets_active_status(
     assert user.status == UserStatus.ACTIVE
 
 
-async def test_register_without_invitation_stays_pending(
-    unauthed_client: AsyncClient, session: AsyncSession
-):
-    from sqlmodel import select
+async def _user_exists(session: AsyncSession, email: str) -> bool:
+    result = await session.execute(select(User).where(User.email == email))
+    return result.scalar_one_or_none() is not None
 
-    from app.models.user import User as UserModel
 
+async def test_register_without_invitation_rejected(unauthed_client: AsyncClient, session: AsyncSession):
     response = await unauthed_client.post(
         "/api/v1/auth/register",
         json={
@@ -131,15 +132,97 @@ async def test_register_without_invitation_stays_pending(
             "username": "pendinguser2",
         },
     )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid or expired invitation"
+    assert not await _user_exists(session, "pending2@example.com")
+
+
+async def test_register_with_empty_invitation_token_rejected(
+    unauthed_client: AsyncClient, session: AsyncSession
+):
+    response = await unauthed_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "empty@example.com",
+            "password": "Correct-Horse-Battery-Staple1!",
+            "username": "emptytoken",
+            "invitation_token": "",
+        },
+    )
+    assert response.status_code == 400
+    assert not await _user_exists(session, "empty@example.com")
+
+
+async def test_register_as_admin_email_without_invitation_rejected(
+    unauthed_client: AsyncClient, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "admin_email", "boss@example.com")
+    response = await unauthed_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "boss@example.com",
+            "password": "Correct-Horse-Battery-Staple1!",
+            "username": "bossuser",
+        },
+    )
+    assert response.status_code == 400
+    assert not await _user_exists(session, "boss@example.com")
+
+
+async def test_register_as_admin_email_with_invitation_gets_user_role(
+    unauthed_client: AsyncClient, session: AsyncSession, admin_user: User, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "admin_email", "boss@example.com")
+    invitation = SiteInvitation(
+        invited_email="boss@example.com",
+        invited_by_user_id=admin_user.id,
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
+    session.add(invitation)
+    await session.commit()
+
+    response = await unauthed_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "boss@example.com",
+            "password": "Correct-Horse-Battery-Staple1!",
+            "username": "bossuser",
+            "invitation_token": invitation.token,
+        },
+    )
     assert response.status_code == 201
-    assert "pending" in response.json()["message"].lower()
-
-    result = await session.execute(select(UserModel).where(UserModel.email == "pending2@example.com"))
-    user = result.scalar_one()
-    assert user.status == UserStatus.PENDING
+    result = await session.execute(select(User).where(User.email == "boss@example.com"))
+    assert result.scalar_one().role == UserRole.USER
 
 
-async def test_register_with_invalid_token(unauthed_client: AsyncClient):
+async def test_register_duplicate_username_leaves_invitation_unused(
+    unauthed_client: AsyncClient, session: AsyncSession, admin_user: User
+):
+    session.add(User(email="taken@example.com", username="takenname", status=UserStatus.ACTIVE))
+    invitation = SiteInvitation(
+        invited_email="fresh@example.com",
+        invited_by_user_id=admin_user.id,
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
+    session.add(invitation)
+    await session.commit()
+    await session.refresh(invitation)
+
+    response = await unauthed_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "fresh@example.com",
+            "password": "Correct-Horse-Battery-Staple1!",
+            "username": "takenname",
+            "invitation_token": invitation.token,
+        },
+    )
+    assert response.status_code == 409
+    await session.refresh(invitation)
+    assert invitation.accepted_at is None
+
+
+async def test_register_with_invalid_token(unauthed_client: AsyncClient, session: AsyncSession):
     response = await unauthed_client.post(
         "/api/v1/auth/register",
         json={
@@ -150,6 +233,7 @@ async def test_register_with_invalid_token(unauthed_client: AsyncClient):
         },
     )
     assert response.status_code == 400
+    assert not await _user_exists(session, "user@example.com")
 
 
 async def test_register_with_expired_invitation(
@@ -174,6 +258,7 @@ async def test_register_with_expired_invitation(
         },
     )
     assert response.status_code == 400
+    assert not await _user_exists(session, "expired@example.com")
 
 
 async def test_register_with_already_used_invitation(
@@ -199,6 +284,7 @@ async def test_register_with_already_used_invitation(
         },
     )
     assert response.status_code == 400
+    assert not await _user_exists(session, "used@example.com")
 
 
 async def test_register_with_wrong_email_invitation(
@@ -223,6 +309,7 @@ async def test_register_with_wrong_email_invitation(
         },
     )
     assert response.status_code == 400
+    assert not await _user_exists(session, "wrong@example.com")
 
 
 async def test_invite_user_email_failure_logs_invitation_id_not_email(

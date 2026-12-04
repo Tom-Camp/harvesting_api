@@ -1,30 +1,53 @@
+from datetime import UTC, datetime, timedelta
+
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.site_invitation import SiteInvitation
+from app.models.user import User
 from app.schemas.user import UserCreate
 
 
-async def test_register(unauthed_client: AsyncClient):
+async def _invite(session: AsyncSession, inviter: User, email: str) -> SiteInvitation:
+    invitation = SiteInvitation(
+        invited_email=email,
+        invited_by_user_id=inviter.id,
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
+    session.add(invitation)
+    await session.commit()
+    await session.refresh(invitation)
+    return invitation
+
+
+async def test_register(unauthed_client: AsyncClient, session: AsyncSession, admin_user: User):
+    invitation = await _invite(session, admin_user, "new@example.com")
     response = await unauthed_client.post(
         "/api/v1/auth/register",
         json={
             "email": "new@example.com",
             "username": "test_user",
             "password": "SecurePassword1!",
+            "invitation_token": invitation.token,
         },
     )
     assert response.status_code == 201
-    assert "pending" in response.json()["message"].lower()
+    assert response.json()["message"] == "Registration successful."
 
 
-async def test_register_duplicate_email(unauthed_client: AsyncClient):
-    payload = {
-        "email": "dup@example.com",
-        "username": "testuser2",
-        "password": "SecurePassword1!",
-    }
-    await unauthed_client.post("/api/v1/auth/register", json=payload)
-    response = await unauthed_client.post("/api/v1/auth/register", json=payload)
+async def test_register_duplicate_email(
+    unauthed_client: AsyncClient, session: AsyncSession, admin_user: User, test_user: User
+):
+    invitation = await _invite(session, admin_user, test_user.email)
+    response = await unauthed_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": test_user.email,
+            "username": "testuser2",
+            "password": "SecurePassword1!",
+            "invitation_token": invitation.token,
+        },
+    )
     assert response.status_code == 409
 
 

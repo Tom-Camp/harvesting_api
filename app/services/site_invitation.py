@@ -33,12 +33,6 @@ async def list_site_invitations(session: AsyncSession) -> list[SiteInvitation]:
     return list(result.scalars().all())
 
 
-async def consume_site_invitation(session: AsyncSession, invitation: SiteInvitation) -> None:
-    invitation.accepted_at = datetime.now(UTC)
-    session.add(invitation)
-    await session.commit()
-
-
 def validate_invitation(invitation: SiteInvitation, email: str) -> str | None:
     """Return an error message if the invitation is not usable, else None."""
     if invitation.accepted_at is not None:
