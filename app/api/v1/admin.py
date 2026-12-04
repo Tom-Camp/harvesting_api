@@ -86,7 +86,7 @@ async def invite_user(
     try:
         await send_site_invitation_email(str(data.email), invite_url, inviter_name)
     except Exception:
-        logger.exception("Failed to send site invitation email to %s", data.email)
+        logger.exception("Site invitation email failed for invitation_id=%s", invitation.id)
     return SiteInvitationRead.model_validate(invitation)
 
 

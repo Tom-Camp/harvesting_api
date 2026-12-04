@@ -1,6 +1,8 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -221,3 +223,18 @@ async def test_register_with_wrong_email_invitation(
         },
     )
     assert response.status_code == 400
+
+
+async def test_invite_user_email_failure_logs_invitation_id_not_email(
+    admin_client: AsyncClient, caplog: pytest.LogCaptureFixture
+):
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.v1.admin"),
+        patch("app.api.v1.admin.send_site_invitation_email", new=AsyncMock(side_effect=Exception("down"))),
+    ):
+        response = await admin_client.post(
+            "/api/v1/admin/invitations", json={"email": "newuser@example.com"}
+        )
+    assert response.status_code == 201
+    assert response.json()["id"] in caplog.text
+    assert "newuser@example.com" not in caplog.text
