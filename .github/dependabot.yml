@@ -24,6 +24,11 @@ updates:
     groups:
       uv-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # Capped below 2 in pyproject.toml: pydantic-ai's Anthropic model breaks on the 2.x SDK.
+      # Bump the major by hand once pydantic-ai supports it (tests/test_garden_advisor.py checks).
+      - dependency-name: "anthropic"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "build"
       include: "scope"

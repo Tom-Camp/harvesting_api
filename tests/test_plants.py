@@ -1,9 +1,12 @@
+import logging
 import uuid
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from httpx import AsyncClient
 
 from app.ai.garden_advisor import PlantCareOutput
+from app.api.v1.plants import _populate_latin_name
 from app.models.garden import Garden
 from app.models.plant import Plant, PlantType
 from app.models.user import User
@@ -301,3 +304,16 @@ async def test_non_member_cannot_get_care_info(
 ):
     response = await second_client.post(f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}/care")
     assert response.status_code == 403
+
+
+async def test_populate_latin_name_logs_unexpected_errors(caplog: pytest.LogCaptureFixture):
+    """A background task error must be logged, not raised: once the response is sent, an escaping
+    error makes uvicorn drop the connection and the client's next request on it fails."""
+    plant_id = uuid.uuid4()
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.v1.plants"),
+        patch("app.api.v1.plants.get_latin_name", new=AsyncMock(side_effect=TypeError("sdk mismatch"))),
+    ):
+        await _populate_latin_name(plant_id, "vegetable", "tomato", None)
+
+    assert f"Failed to populate latin_name for plant {plant_id}" in caplog.text
