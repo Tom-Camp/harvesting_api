@@ -1,3 +1,16 @@
+## v2.2.0 (2026-12-04)
+
+### Feat
+
+- **dev**: add script to seed development data (#180)
+
+### Fix
+
+- **auth**: require a site invitation to register
+- **ai**: cap anthropic below 2 and contain background task errors
+- **auth**: log user and invitation IDs instead of email addresses
+- **dev**: harden seed script safety check and address review (#181)
+
 ## v2.1.1 (2026-12-02)
 
 ### Refactor
