@@ -1,6 +1,6 @@
 [project]
 name = "harvest-food"
-version = "2.1.1"
+version = "2.2.0"
 description = "AI-powered garden management API"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -12,6 +12,9 @@ dependencies = [
     "fastapi[standard]>=0.135.1",
     "pydantic[email]>=2.12.5",
     "pydantic-ai-slim[anthropic]>=1.68.0",
+    # pydantic-ai-slim asks only for anthropic>=1.9, but its Anthropic model breaks on the 2.x SDK
+    # (TypeError: 'typing.Union' object is not callable). Lift the cap once pydantic-ai supports 2.x.
+    "anthropic>=1.9.0,<2",
     "pydantic-settings>=2.13.1",
     "sqlmodel>=0.0.22",
     "structlog>=25.0.0",

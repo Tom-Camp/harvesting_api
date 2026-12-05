@@ -1,10 +1,7 @@
 import logging
 import uuid
 
-from asyncpg import PostgresError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from pydantic_ai.exceptions import AgentRunError
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.garden_advisor import get_latin_name, get_plant_tips
@@ -28,7 +25,9 @@ async def _populate_latin_name(
                 plant.latin_name = latin_name
                 session.add(plant)
                 await session.commit()
-    except AgentRunError, SQLAlchemyError, PostgresError:
+    # Runs after the response is sent, so nothing upstream handles an error: one that escapes
+    # here makes uvicorn drop the connection, and the client's next request on it fails.
+    except Exception:
         logger.exception("Failed to populate latin_name for plant %s", plant_id)
 
 

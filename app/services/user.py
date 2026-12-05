@@ -8,18 +8,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
 from app.auth.passwords import hash_password, verify_password
+from app.models.site_invitation import SiteInvitation
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.user import UserCreate, UserLogin
-from app.utils.config import settings
 
 logger = structlog.get_logger()
 
 
-def _maybe_bootstrap_admin(user: User) -> None:
-    """Promote to admin + active if email matches ADMIN_EMAIL env var."""
-    if settings.admin_email and user.email.lower() == settings.admin_email.lower():
-        user.status = UserStatus.ACTIVE
-        user.role = UserRole.ADMIN
+def _build_user(user: UserCreate, status: UserStatus) -> User:
+    return User(
+        email=user.email,
+        password_hash=hash_password(user.password),
+        username=user.username,
+        first_name=user.first_name,
+        last_name=user.last_name,
+        status=status,
+    )
 
 
 async def create_user(
@@ -27,17 +31,28 @@ async def create_user(
     user: UserCreate,
     initial_status: UserStatus = UserStatus.PENDING,
 ) -> User:
-    db_user = User(
-        email=user.email,
-        password_hash=hash_password(user.password),
-        username=user.username,
-        first_name=user.first_name,
-        last_name=user.last_name,
-        status=initial_status,
-    )
-    _maybe_bootstrap_admin(db_user)
+    """Create a user directly, with no invitation check. For scripts and tests, not the register route."""
+    db_user = _build_user(user, initial_status)
     session.add(db_user)
     await session.commit()
+    await session.refresh(db_user)
+    return db_user
+
+
+async def register_invited_user(session: AsyncSession, user: UserCreate, invitation: SiteInvitation) -> User:
+    """Create an active user and consume their site invitation in one transaction.
+
+    The caller must already have validated the invitation against ``user.email``.
+    """
+    db_user = _build_user(user, UserStatus.ACTIVE)
+    session.add(db_user)
+    invitation.accepted_at = datetime.now(UTC)
+    session.add(invitation)
+    try:
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
     await session.refresh(db_user)
     return db_user
 
