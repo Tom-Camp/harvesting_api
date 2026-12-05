@@ -311,11 +311,10 @@ async def _get_or_create_user(session: AsyncSession, spec: SeedUser, summary: Se
         ),
         initial_status=spec.status,
     )
-    # create_user may bootstrap an ADMIN_EMAIL match; pin the seed's intended role/status.
-    user.status = spec.status
-    user.role = spec.role
-    session.add(user)
-    await session.commit()
+    if user.role != spec.role:
+        user.role = spec.role
+        session.add(user)
+        await session.commit()
     summary.add("users")
     return user
 
