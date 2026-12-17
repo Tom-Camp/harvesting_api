@@ -37,6 +37,9 @@ Copy the example and fill in your values:
 cp .env.example .env
 ```
 
+For local development, uncomment the ENVIRONMENT variable in your .env, so that you can generate
+seed data. (See _6. (Optional) Seed sample data below_)
+
 ### 3. Start Postgres
 
 ```shell
