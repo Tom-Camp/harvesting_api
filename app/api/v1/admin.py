@@ -88,6 +88,11 @@ async def invite_user(
         await send_site_invitation_email(str(data.email), invite_url, inviter_name)
     except httpx.HTTPError:
         logger.exception("Site invitation email failed for invitation_id=%s", invitation.id)
+    # Deliberately broad: the invitation is already committed, so a failed email must not fail the request.
+    except Exception:
+        logger.exception(
+            "Site invitation email failed for invitation_id=%s: unexpected error", invitation.id
+        )
     return SiteInvitationRead.model_validate(invitation)
 
 

@@ -47,6 +47,11 @@ async def invite_member(
         await send_invitation_email(data.email, invite_url, access.garden.name, inviter_name)
     except httpx.HTTPError:
         logger.exception("Garden invitation email failed for invitation_id=%s", invitation.id)
+    # Deliberately broad: the invitation is already committed, so a failed email must not fail the request.
+    except Exception:
+        logger.exception(
+            "Garden invitation email failed for invitation_id=%s: unexpected error", invitation.id
+        )
     return GardenInvitationRead.model_validate(invitation)
 
 

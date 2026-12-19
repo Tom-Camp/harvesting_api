@@ -2,7 +2,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import asyncpg
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -62,7 +62,7 @@ async def test_forgot_password_unknown_email_still_200(unauthed_client: AsyncCli
 
 
 async def test_forgot_password_email_failure_still_200(
-    unauthed_client: AsyncClient, session: AsyncSession, email_error: httpx.HTTPError
+    unauthed_client: AsyncClient, session: AsyncSession, email_error: Exception
 ):
     """A Resend API error must not surface to the caller."""
     await _active_user(session)
@@ -79,7 +79,7 @@ async def test_forgot_password_email_failure_logs_user_id_not_email(
     unauthed_client: AsyncClient,
     session: AsyncSession,
     caplog: pytest.LogCaptureFixture,
-    email_error: httpx.HTTPError,
+    email_error: Exception,
 ):
     """The failure log must not hold the address: it is personal data and reveals the account exists."""
     user = await _active_user(session)
@@ -123,17 +123,31 @@ async def test_forgot_password_database_error_matches_unknown_email(
     assert "reset@example.com" not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("db_error", "log_message"),
+    [
+        (ConnectionRefusedError("db down"), "Password reset token creation failed for user_id={}"),
+        (
+            asyncpg.TooManyConnectionsError("too many clients"),
+            "Password reset failed for user_id={}: unexpected error",
+        ),
+    ],
+)
 async def test_forgot_password_lost_database_connection_still_200(
-    unauthed_client: AsyncClient, session: AsyncSession, caplog: pytest.LogCaptureFixture
+    unauthed_client: AsyncClient,
+    session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+    db_error: Exception,
+    log_message: str,
 ):
-    """A failed reconnect raises a plain OSError, not a SQLAlchemyError."""
+    """SQLAlchemy does not wrap a failed reconnect: it raises a plain OSError or asyncpg's own error."""
     user = await _active_user(session)
 
     with (
         caplog.at_level(logging.ERROR, logger="app.api.v1.auth"),
         patch(
             "app.api.v1.auth.reset_service.create_reset_token",
-            new=AsyncMock(side_effect=ConnectionRefusedError("db down")),
+            new=AsyncMock(side_effect=db_error),
         ),
     ):
         response = await unauthed_client.post(
@@ -141,7 +155,7 @@ async def test_forgot_password_lost_database_connection_still_200(
         )
 
     assert response.status_code == 200
-    assert f"Password reset token creation failed for user_id={user.id}" in caplog.text
+    assert log_message.format(user.id) in caplog.text
     assert "reset@example.com" not in caplog.text
 
 

@@ -92,6 +92,10 @@ async def forgot_password(
             await session.rollback()
         except httpx.HTTPError:
             logger.exception("Password reset email failed for user_id=%s", user_id)
+        # Deliberately broad, for the reason above. Known cases: asyncpg's own errors when Postgres refuses
+        # a connection, and errors raised while building the email request (e.g. a malformed API key).
+        except Exception:
+            logger.exception("Password reset failed for user_id=%s: unexpected error", user_id)
     return {"message": "If that email is registered you will receive a reset link shortly."}
 
 

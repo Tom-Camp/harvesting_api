@@ -2,7 +2,6 @@ import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -314,7 +313,7 @@ async def test_register_with_wrong_email_invitation(
 
 
 async def test_invite_user_email_failure_logs_invitation_id_not_email(
-    admin_client: AsyncClient, caplog: pytest.LogCaptureFixture, email_error: httpx.HTTPError
+    admin_client: AsyncClient, caplog: pytest.LogCaptureFixture, email_error: Exception
 ):
     with (
         caplog.at_level(logging.ERROR, logger="app.api.v1.admin"),

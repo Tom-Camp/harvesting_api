@@ -35,9 +35,12 @@ from app.models.user import User, UserRole, UserStatus
 _TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
 
-@pytest.fixture(params=["connection_error", "non_2xx_response"])
-def email_error(request: pytest.FixtureRequest) -> httpx.HTTPError:
-    """The ways a call to the email API fails: no response, or raise_for_status() on an error response."""
+@pytest.fixture(params=["connection_error", "non_2xx_response", "malformed_api_key"])
+def email_error(request: pytest.FixtureRequest) -> Exception:
+    """The ways a call to the email API fails: no response, raise_for_status() on an error response, or a
+    non-httpx error while building the request (httpx encodes header values as ASCII)."""
+    if request.param == "malformed_api_key":
+        return UnicodeEncodeError("ascii", "Bearer \u201dkey", 7, 8, "ordinal not in range(128)")
     api_request = httpx.Request("POST", "https://api.resend.com/emails")
     if request.param == "connection_error":
         return httpx.ConnectError("down", request=api_request)
