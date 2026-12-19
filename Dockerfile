@@ -24,4 +24,6 @@ USER appuser
 EXPOSE 5200
 
 ENTRYPOINT ["./entrypoint.sh"]
-CMD ["uv", "run", "--frozen", "--no-dev", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "5200"]
+# The API has no WebSocket routes. With WebSockets enabled, uvicorn logs the raw path of each upgrade request,
+# which can contain an invitation token.
+CMD ["uv", "run", "--frozen", "--no-dev", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "5200", "--ws", "none"]
