@@ -137,6 +137,11 @@ def test_invitation_path_is_redacted_in_any_case():
     assert redact_path("/api/v1/Invitations/secret-token/accept") == "/api/v1/Invitations/[redacted]/accept"
 
 
+def test_token_after_repeated_invitations_segment_is_redacted():
+    path = "/api/v1/invitations/invitations/secret-token/accept"
+    assert redact_path(path) == "/api/v1/invitations/invitations/[redacted]/accept"
+
+
 def test_database_errors_hide_bound_parameters():
     assert app_engine.sync_engine.hide_parameters is True
 
