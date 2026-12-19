@@ -1,6 +1,7 @@
 import logging
 import uuid
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -85,8 +86,13 @@ async def invite_user(
     inviter_name = " ".join(filter(None, [admin.first_name, admin.last_name])) or admin.email
     try:
         await send_site_invitation_email(str(data.email), invite_url, inviter_name)
-    except Exception:
+    except httpx.HTTPError:
         logger.exception("Site invitation email failed for invitation_id=%s", invitation.id)
+    # Deliberately broad: the invitation is already committed, so a failed email must not fail the request.
+    except Exception:
+        logger.exception(
+            "Site invitation email failed for invitation_id=%s: unexpected error", invitation.id
+        )
     return SiteInvitationRead.model_validate(invitation)
 
 

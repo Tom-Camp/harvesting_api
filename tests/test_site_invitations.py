@@ -314,11 +314,11 @@ async def test_register_with_wrong_email_invitation(
 
 
 async def test_invite_user_email_failure_logs_invitation_id_not_email(
-    admin_client: AsyncClient, caplog: pytest.LogCaptureFixture
+    admin_client: AsyncClient, caplog: pytest.LogCaptureFixture, email_error: Exception
 ):
     with (
         caplog.at_level(logging.ERROR, logger="app.api.v1.admin"),
-        patch("app.api.v1.admin.send_site_invitation_email", new=AsyncMock(side_effect=Exception("down"))),
+        patch("app.api.v1.admin.send_site_invitation_email", new=AsyncMock(side_effect=email_error)),
     ):
         response = await admin_client.post(
             "/api/v1/admin/invitations", json={"email": "newuser@example.com"}
