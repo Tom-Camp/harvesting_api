@@ -2,10 +2,13 @@ import logging
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlmodel import SQLModel
 
+from app.models.password_reset import PasswordResetToken
 from app.models.user import User, UserStatus
 from app.schemas.user import UserCreate
 
@@ -58,13 +61,13 @@ async def test_forgot_password_unknown_email_still_200(unauthed_client: AsyncCli
     mock_send.assert_not_awaited()
 
 
-async def test_forgot_password_email_failure_still_200(unauthed_client: AsyncClient, session: AsyncSession):
+async def test_forgot_password_email_failure_still_200(
+    unauthed_client: AsyncClient, session: AsyncSession, email_error: httpx.HTTPError
+):
     """A Resend API error must not surface to the caller."""
     await _active_user(session)
 
-    with patch(
-        "app.api.v1.auth.send_password_reset_email", new=AsyncMock(side_effect=Exception("smtp down"))
-    ):
+    with patch("app.api.v1.auth.send_password_reset_email", new=AsyncMock(side_effect=email_error)):
         response = await unauthed_client.post(
             "/api/v1/auth/forgot-password", json={"email": "reset@example.com"}
         )
@@ -73,18 +76,72 @@ async def test_forgot_password_email_failure_still_200(unauthed_client: AsyncCli
 
 
 async def test_forgot_password_email_failure_logs_user_id_not_email(
-    unauthed_client: AsyncClient, session: AsyncSession, caplog: pytest.LogCaptureFixture
+    unauthed_client: AsyncClient,
+    session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+    email_error: httpx.HTTPError,
 ):
     """The failure log must not hold the address: it is personal data and reveals the account exists."""
     user = await _active_user(session)
 
     with (
         caplog.at_level(logging.ERROR, logger="app.api.v1.auth"),
-        patch("app.api.v1.auth.send_password_reset_email", new=AsyncMock(side_effect=Exception("down"))),
+        patch("app.api.v1.auth.send_password_reset_email", new=AsyncMock(side_effect=email_error)),
     ):
         await unauthed_client.post("/api/v1/auth/forgot-password", json={"email": "reset@example.com"})
 
     assert str(user.id) in caplog.text
+    assert "reset@example.com" not in caplog.text
+
+
+async def test_forgot_password_database_error_matches_unknown_email(
+    unauthed_client: AsyncClient,
+    session: AsyncSession,
+    engine: AsyncEngine,
+    caplog: pytest.LogCaptureFixture,
+):
+    """A 500 only for registered addresses would reveal which accounts exist."""
+    user = await _active_user(session)
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.tables[str(PasswordResetToken.__tablename__)].drop)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.v1.auth"),
+        patch("app.api.v1.auth.send_password_reset_email", new=AsyncMock()) as mock_send,
+    ):
+        registered = await unauthed_client.post(
+            "/api/v1/auth/forgot-password", json={"email": "reset@example.com"}
+        )
+        unknown = await unauthed_client.post(
+            "/api/v1/auth/forgot-password", json={"email": "nobody@example.com"}
+        )
+
+    assert registered.status_code == unknown.status_code == 200
+    assert registered.json() == unknown.json()
+    mock_send.assert_not_awaited()
+    assert f"Password reset token creation failed for user_id={user.id}" in caplog.text
+    assert "reset@example.com" not in caplog.text
+
+
+async def test_forgot_password_lost_database_connection_still_200(
+    unauthed_client: AsyncClient, session: AsyncSession, caplog: pytest.LogCaptureFixture
+):
+    """A failed reconnect raises a plain OSError, not a SQLAlchemyError."""
+    user = await _active_user(session)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.v1.auth"),
+        patch(
+            "app.api.v1.auth.reset_service.create_reset_token",
+            new=AsyncMock(side_effect=ConnectionRefusedError("db down")),
+        ),
+    ):
+        response = await unauthed_client.post(
+            "/api/v1/auth/forgot-password", json={"email": "reset@example.com"}
+        )
+
+    assert response.status_code == 200
+    assert f"Password reset token creation failed for user_id={user.id}" in caplog.text
     assert "reset@example.com" not in caplog.text
 
 

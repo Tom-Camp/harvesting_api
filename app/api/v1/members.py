@@ -1,6 +1,7 @@
 import logging
 import uuid
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +45,7 @@ async def invite_member(
     )
     try:
         await send_invitation_email(data.email, invite_url, access.garden.name, inviter_name)
-    except Exception:
+    except httpx.HTTPError:
         logger.exception("Garden invitation email failed for invitation_id=%s", invitation.id)
     return GardenInvitationRead.model_validate(invitation)
 

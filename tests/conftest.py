@@ -11,9 +11,13 @@ os.environ.setdefault("JWT_SECRET", "test-jwt-secret-at-least-32-chars-long!")
 # Required by app.utils.config.Settings; without these the suite only passes where a local .env sets them.
 os.environ.setdefault("GITHUB_TOKEN", "test-token")
 os.environ.setdefault("GITHUB_REPO", "test/repo")
+# Overrides a local .env: at DEBUG, aiosqlite logs SQL parameters, which breaks the "no email in the logs" tests.
+os.environ.setdefault("LOG_LEVEL", "INFO")
 
 from collections.abc import AsyncGenerator
 
+import httpx
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -29,6 +33,16 @@ from app.models.plant import Plant, PlantType
 from app.models.user import User, UserRole, UserStatus
 
 _TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+
+
+@pytest.fixture(params=["connection_error", "non_2xx_response"])
+def email_error(request: pytest.FixtureRequest) -> httpx.HTTPError:
+    """The ways a call to the email API fails: no response, or raise_for_status() on an error response."""
+    api_request = httpx.Request("POST", "https://api.resend.com/emails")
+    if request.param == "connection_error":
+        return httpx.ConnectError("down", request=api_request)
+    response = httpx.Response(500, request=api_request)
+    return httpx.HTTPStatusError("server error", request=api_request, response=response)
 
 
 @pytest_asyncio.fixture

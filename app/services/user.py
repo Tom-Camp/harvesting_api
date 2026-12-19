@@ -50,7 +50,7 @@ async def register_invited_user(session: AsyncSession, user: UserCreate, invitat
     session.add(invitation)
     try:
         await session.commit()
-    except Exception:
+    except SQLAlchemyError:
         await session.rollback()
         raise
     await session.refresh(db_user)
