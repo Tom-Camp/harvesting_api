@@ -10,6 +10,7 @@ from app.auth.dependencies import require_admin
 from app.db import get_session
 from app.email.resend import send_site_invitation_email
 from app.models.user import User, UserStatus
+from app.rate_limit import LimitByUser, site_invite_limiter
 from app.schemas.garden import GardenRead
 from app.schemas.site_invitation import SiteInvitationCreate, SiteInvitationRead
 from app.schemas.user import SetRoleRequest, UserRead
@@ -73,7 +74,12 @@ async def suspend_user(
     return UserRead.model_validate(user)
 
 
-@router.post("/invitations", response_model=SiteInvitationRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/invitations",
+    response_model=SiteInvitationRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(LimitByUser(site_invite_limiter))],
+)
 async def invite_user(
     data: SiteInvitationCreate,
     admin: User = Depends(require_admin),

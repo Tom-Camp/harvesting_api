@@ -13,6 +13,7 @@ os.environ.setdefault("GITHUB_TOKEN", "test-token")
 os.environ.setdefault("GITHUB_REPO", "test/repo")
 # Overrides a local .env: at DEBUG, aiosqlite logs SQL parameters, which breaks the "no email in the logs" tests.
 os.environ.setdefault("LOG_LEVEL", "INFO")
+os.environ["RATE_LIMIT_ENABLED"] = "true"
 
 from collections.abc import AsyncGenerator
 
@@ -31,8 +32,15 @@ from app.models.garden import Garden
 from app.models.garden_member import GardenMember, GardenMemberRole
 from app.models.plant import Plant, PlantType
 from app.models.user import User, UserRole, UserStatus
+from app.rate_limit import reset_all
 
 _TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits() -> None:
+    """Limits are kept in process memory, so without this the tests would share them."""
+    reset_all()
 
 
 @pytest.fixture(params=["connection_error", "non_2xx_response", "malformed_api_key"])

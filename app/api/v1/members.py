@@ -9,6 +9,7 @@ from app.auth.dependencies import GardenAccess, require_garden_member, require_g
 from app.db import get_session
 from app.email.resend import send_invitation_email
 from app.models.garden_member import GardenMemberRole
+from app.rate_limit import LimitByUser, garden_invite_limiter
 from app.schemas.garden_member import GardenInvitationRead, GardenMemberInvite, GardenMemberRead
 from app.services import garden_member as member_service
 from app.utils.config import settings
@@ -27,7 +28,12 @@ async def list_members(
     return [GardenMemberRead.model_validate(m) for m in members]
 
 
-@router.post("/invite", response_model=GardenInvitationRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/invite",
+    response_model=GardenInvitationRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(LimitByUser(garden_invite_limiter))],
+)
 async def invite_member(
     data: GardenMemberInvite,
     access: GardenAccess = Depends(require_garden_owner),

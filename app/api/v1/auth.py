@@ -9,6 +9,15 @@ from app.auth.tokens import create_access_token
 from app.db import get_session
 from app.email.resend import send_password_reset_email
 from app.models.user import UserStatus
+from app.rate_limit import (
+    LimitByIP,
+    forgot_password_email_limiter,
+    forgot_password_limiter,
+    login_backoff,
+    login_limiter,
+    register_limiter,
+    reset_password_limiter,
+)
 from app.schemas.user import (
     ForgotPasswordRequest,
     ResetPasswordRequest,
@@ -27,7 +36,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", status_code=status.HTTP_201_CREATED, dependencies=[Depends(LimitByIP(register_limiter))]
+)
 async def register(
     user: UserCreate,
     session: AsyncSession = Depends(get_session),
@@ -56,14 +67,16 @@ async def register(
     return {"message": "Registration successful."}
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(LimitByIP(login_limiter))])
 async def login(
     data: UserLogin,
     session: AsyncSession = Depends(get_session),
 ) -> TokenResponse:
+    login_backoff.attempt(str(data.email))
     user = await user_service.authenticate(session=session, user_data=data)
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    login_backoff.clear(str(data.email))
     if user.status == UserStatus.SUSPENDED:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account suspended")
     if user.status != UserStatus.ACTIVE:
@@ -73,11 +86,17 @@ async def login(
     return TokenResponse(access_token=create_access_token(user.id))
 
 
-@router.post("/forgot-password", status_code=status.HTTP_200_OK)
+@router.post(
+    "/forgot-password",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(LimitByIP(forgot_password_limiter))],
+)
 async def forgot_password(
     data: ForgotPasswordRequest,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str]:
+    # Counted before the lookup, so that a 429 does not reveal whether the email is registered.
+    forgot_password_email_limiter.check(str(data.email).lower())
     user = await reset_service.get_user_by_email(session, str(data.email))
     if user:
         # Only registered emails get here, so an error that escapes would reveal that the account exists.
@@ -99,7 +118,11 @@ async def forgot_password(
     return {"message": "If that email is registered you will receive a reset link shortly."}
 
 
-@router.post("/reset-password", status_code=status.HTTP_200_OK)
+@router.post(
+    "/reset-password",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(LimitByIP(reset_password_limiter))],
+)
 async def reset_password(
     data: ResetPasswordRequest,
     session: AsyncSession = Depends(get_session),
@@ -107,5 +130,7 @@ async def reset_password(
     record = await reset_service.get_valid_token(session, data.token)
     if not record:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset token")
-    await reset_service.consume_token(session, record, data.password)
+    user = await reset_service.consume_token(session, record, data.password)
+    if user:
+        login_backoff.clear(user.email)
     return {"message": "Password reset successful."}
