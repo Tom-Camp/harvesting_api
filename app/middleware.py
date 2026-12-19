@@ -11,7 +11,7 @@ from starlette.responses import Response
 logger = structlog.get_logger()
 
 # Matches on the raw path rather than the matched route, so it also covers requests that fail before routing.
-_INVITATION_TOKEN = re.compile(r"(/invitations/+)[^/]+")
+_INVITATION_TOKEN = re.compile(r"(/invitations/+)[^/]+", re.IGNORECASE)
 
 
 def redact_path(path: str) -> str:

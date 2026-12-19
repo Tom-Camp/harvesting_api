@@ -1,6 +1,10 @@
+import io
+import logging
+from collections.abc import Iterator
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import structlog
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,6 +13,7 @@ from app.middleware import redact_path
 from app.models.garden import Garden
 from app.models.user import User
 from app.services import garden_member as member_service
+from app.utils.logging import configure_logging
 
 REDACTED_PATH = "/api/v1/invitations/[redacted]/accept"
 
@@ -90,6 +95,46 @@ async def test_log_lines_during_a_crashing_accept_do_not_contain_token(
     assert "lookup_failed" in logs
     assert REDACTED_PATH in logs
     assert "secret-token" not in logs
+
+
+@pytest.fixture
+def restore_logging() -> Iterator[None]:
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    config = structlog.get_config()
+    yield
+    root.handlers = handlers
+    root.setLevel(level)
+    structlog.configure(**config)
+
+
+@pytest.mark.parametrize("json_logs", [False, True])
+@pytest.mark.parametrize(
+    "get_logger", [logging.getLogger, structlog.get_logger], ids=["stdlib", "structlog"]
+)
+def test_tracebacks_do_not_contain_local_variables(restore_logging: None, json_logs: bool, get_logger):
+    configure_logging(json_logs=json_logs)
+    output = io.StringIO()
+    handler = logging.getLogger().handlers[0]
+    assert isinstance(handler, logging.StreamHandler)
+    handler.setStream(output)
+
+    def send_email() -> None:
+        token = "-".join(["secret", "token"])  # joined so that the source line doesn't contain the value
+        raise RuntimeError(f"email failed ({len(token)})")
+
+    try:
+        send_email()
+    except RuntimeError:
+        get_logger("tests.traceback").exception("send_failed")
+
+    assert "send_failed" in output.getvalue()
+    assert "email failed" in output.getvalue()
+    assert "secret-token" not in output.getvalue()
+
+
+def test_invitation_path_is_redacted_in_any_case():
+    assert redact_path("/api/v1/Invitations/secret-token/accept") == "/api/v1/Invitations/[redacted]/accept"
 
 
 def test_database_errors_hide_bound_parameters():
