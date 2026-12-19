@@ -84,7 +84,7 @@ async def forgot_password(
         user_id = user.id  # read now: a rollback expires the user, and reading it then needs a reload
         try:
             token = await reset_service.create_reset_token(session, user)
-            reset_url = f"{settings.app_base_url}/reset-password?token={token.token}"
+            reset_url = f"{settings.app_base_url}/auth/reset-password?token={token.token}"
             await send_password_reset_email(user.email, reset_url)
         # asyncpg raises a plain OSError when it cannot connect; SQLAlchemy does not wrap it.
         except SQLAlchemyError, OSError:

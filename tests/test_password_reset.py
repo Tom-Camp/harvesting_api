@@ -6,11 +6,12 @@ import asyncpg
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
-from sqlmodel import SQLModel
+from sqlmodel import SQLModel, select
 
 from app.models.password_reset import PasswordResetToken
 from app.models.user import User, UserStatus
 from app.schemas.user import UserCreate
+from app.utils.config import settings
 
 
 async def _active_user(session: AsyncSession, email: str = "reset@example.com") -> User:
@@ -47,7 +48,8 @@ async def test_forgot_password_sends_email(unauthed_client: AsyncClient, session
     assert response.status_code == 200
     mock_send.assert_awaited_once()
     _, reset_url = mock_send.call_args.args
-    assert "token=" in reset_url
+    record = (await session.execute(select(PasswordResetToken))).scalar_one()
+    assert reset_url == f"{settings.app_base_url}/auth/reset-password?token={record.token}"
 
 
 async def test_forgot_password_unknown_email_still_200(unauthed_client: AsyncClient):
@@ -231,8 +233,6 @@ async def test_reset_password_token_already_used(unauthed_client: AsyncClient, s
 
 async def test_reset_password_expired_token(unauthed_client: AsyncClient, session: AsyncSession):
     user = await _active_user(session)
-
-    from app.models.password_reset import PasswordResetToken
 
     expired = PasswordResetToken(
         user_id=user.id,

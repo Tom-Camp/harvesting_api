@@ -12,7 +12,7 @@ from app.models.user import User, UserRole, UserStatus
 from app.utils.config import settings
 
 
-async def test_admin_can_invite_user(admin_client: AsyncClient):
+async def test_admin_can_invite_user(admin_client: AsyncClient, session: AsyncSession):
     with patch("app.api.v1.admin.send_site_invitation_email", new=AsyncMock()) as mock_send:
         response = await admin_client.post(
             "/api/v1/admin/invitations",
@@ -25,7 +25,8 @@ async def test_admin_can_invite_user(admin_client: AsyncClient):
     mock_send.assert_awaited_once()
     to_email, invite_url, _inviter_name = mock_send.call_args.args
     assert to_email == "newuser@example.com"
-    assert "register" in invite_url
+    invitation = (await session.execute(select(SiteInvitation))).scalar_one()
+    assert invite_url == f"{settings.app_base_url}/auth/register?token={invitation.token}"
 
 
 async def test_non_admin_cannot_invite_user(client: AsyncClient):

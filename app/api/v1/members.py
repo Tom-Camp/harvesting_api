@@ -39,7 +39,7 @@ async def invite_member(
         invited_by_user_id=access.user.id,
         email=data.email,
     )
-    invite_url = f"{settings.app_base_url}/accept-invitation/{invitation.token}"
+    invite_url = f"{settings.app_base_url}/invitations/{invitation.token}"
     inviter_name = (
         " ".join(filter(None, [access.user.first_name, access.user.last_name])) or access.user.email
     )
