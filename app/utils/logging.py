@@ -15,6 +15,9 @@ def configure_logging(log_level: str = "INFO", json_logs: bool = False) -> None:
         structlog.processors.StackInfoRenderer(),
     ]
 
+    # The default formatter (rich) prints each frame's local variables, which can hold tokens and emails.
+    console_renderer = structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
+
     if json_logs:
         processors: list[structlog.types.Processor] = [
             *shared_processors,
@@ -31,13 +34,13 @@ def configure_logging(log_level: str = "INFO", json_logs: bool = False) -> None:
     else:
         processors = [
             *shared_processors,
-            structlog.dev.ConsoleRenderer(),
+            console_renderer,
         ]
         formatter = structlog.stdlib.ProcessorFormatter(
             foreign_pre_chain=shared_processors,
             processors=[
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                structlog.dev.ConsoleRenderer(),
+                console_renderer,
             ],
         )
 

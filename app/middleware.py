@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -8,6 +9,14 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 logger = structlog.get_logger()
+
+# Matches on the raw path rather than the matched route, so it also covers requests that fail before routing.
+_INVITATION_TOKEN = re.compile(r"(/invitations/+)[^/]+", re.IGNORECASE)
+
+
+def redact_path(path: str) -> str:
+    """Hide invitation tokens, which grant access to whoever holds them, from a path that will be logged."""
+    return _INVITATION_TOKEN.sub(r"\1[redacted]", path)
 
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
@@ -20,7 +29,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         structlog.contextvars.bind_contextvars(
             request_id=str(uuid.uuid4()),
             method=request.method,
-            path=request.url.path,
+            path=redact_path(request.url.path),
         )
 
         start = time.perf_counter()
