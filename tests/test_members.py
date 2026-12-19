@@ -44,6 +44,20 @@ async def test_invite_member(client: AsyncClient, session: AsyncSession, test_ga
     assert invite_url == f"{settings.app_base_url}/invitations/{invitation.token}"
 
 
+@pytest.mark.parametrize("email", ["not-an-email", "", "a@example.com\r\nBcc: b@example.com"])
+async def test_invite_member_invalid_email(
+    client: AsyncClient, session: AsyncSession, test_garden: Garden, email: str
+):
+    with patch("app.api.v1.members.send_invitation_email", new=AsyncMock()) as mock_send:
+        response = await client.post(
+            f"/api/v1/gardens/{test_garden.slug}/members/invite",
+            json={"email": email},
+        )
+    assert response.status_code == 422
+    mock_send.assert_not_awaited()
+    assert (await session.execute(select(GardenInvitation))).scalar_one_or_none() is None
+
+
 async def test_invite_member_non_owner_forbidden(
     session: AsyncSession, second_user: User, test_garden: Garden, second_client: AsyncClient
 ):
