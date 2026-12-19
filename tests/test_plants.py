@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
+from pydantic_ai.exceptions import AgentRunError, ModelHTTPError
+from sqlalchemy.exc import OperationalError
 
 from app.ai.garden_advisor import PlantCareOutput
 from app.api.v1.plants import _populate_latin_name
@@ -317,3 +319,26 @@ async def test_populate_latin_name_logs_unexpected_errors(caplog: pytest.LogCapt
         await _populate_latin_name(plant_id, "vegetable", "tomato", None)
 
     assert f"Failed to populate latin_name for plant {plant_id}" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ModelHTTPError(status_code=529, model_name="test-model"),
+        OperationalError("SELECT 1", {}, Exception("db down")),
+        ConnectionRefusedError("db down"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+async def test_populate_latin_name_handles_expected_errors(
+    caplog: pytest.LogCaptureFixture, error: AgentRunError | OperationalError | OSError
+):
+    plant_id = uuid.uuid4()
+    with (
+        caplog.at_level(logging.ERROR, logger="app.api.v1.plants"),
+        patch("app.api.v1.plants.get_latin_name", new=AsyncMock(side_effect=error)),
+    ):
+        await _populate_latin_name(plant_id, "vegetable", "tomato", None)
+
+    assert f"Failed to populate latin_name for plant {plant_id}" in caplog.text
+    assert "unexpected error" not in caplog.text

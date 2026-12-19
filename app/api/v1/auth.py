@@ -1,7 +1,8 @@
 import logging
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.tokens import create_access_token
@@ -79,12 +80,22 @@ async def forgot_password(
 ) -> dict[str, str]:
     user = await reset_service.get_user_by_email(session, str(data.email))
     if user:
+        # Only registered emails get here, so an error that escapes would reveal that the account exists.
+        user_id = user.id  # read now: a rollback expires the user, and reading it then needs a reload
         try:
             token = await reset_service.create_reset_token(session, user)
             reset_url = f"{settings.app_base_url}/reset-password?token={token.token}"
             await send_password_reset_email(user.email, reset_url)
+        # asyncpg raises a plain OSError when it cannot connect; SQLAlchemy does not wrap it.
+        except SQLAlchemyError, OSError:
+            logger.exception("Password reset token creation failed for user_id=%s", user_id)
+            await session.rollback()
+        except httpx.HTTPError:
+            logger.exception("Password reset email failed for user_id=%s", user_id)
+        # Deliberately broad, for the reason above. Known cases: asyncpg's own errors when Postgres refuses
+        # a connection, and errors raised while building the email request (e.g. a malformed API key).
         except Exception:
-            logger.exception("Password reset email failed for user_id=%s", user.id)
+            logger.exception("Password reset failed for user_id=%s: unexpected error", user_id)
     return {"message": "If that email is registered you will receive a reset link shortly."}
 
 
