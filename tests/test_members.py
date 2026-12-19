@@ -5,10 +5,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
 
 from app.models.garden import Garden
-from app.models.garden_member import GardenMember, GardenMemberRole
+from app.models.garden_member import GardenInvitation, GardenMember, GardenMemberRole
 from app.models.user import User
+from app.utils.config import settings
 
 
 async def test_list_members(client: AsyncClient, test_garden: Garden):
@@ -24,7 +26,7 @@ async def test_list_members_not_a_member(second_client: AsyncClient, test_garden
     assert response.status_code == 403
 
 
-async def test_invite_member(client: AsyncClient, test_garden: Garden):
+async def test_invite_member(client: AsyncClient, session: AsyncSession, test_garden: Garden):
     with patch("app.api.v1.members.send_invitation_email", new=AsyncMock()) as mock_send:
         response = await client.post(
             f"/api/v1/gardens/{test_garden.slug}/members/invite",
@@ -37,7 +39,8 @@ async def test_invite_member(client: AsyncClient, test_garden: Garden):
     mock_send.assert_awaited_once()
     to_email, invite_url, _garden_name, _inviter_name = mock_send.call_args.args
     assert to_email == "newuser@example.com"
-    assert "accept-invitation" in invite_url
+    invitation = (await session.execute(select(GardenInvitation))).scalar_one()
+    assert invite_url == f"{settings.app_base_url}/invitations/{invitation.token}"
 
 
 async def test_invite_member_non_owner_forbidden(

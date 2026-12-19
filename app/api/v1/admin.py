@@ -81,7 +81,7 @@ async def invite_user(
     invitation = await site_invitation_service.create_site_invitation(
         session, email=str(data.email), invited_by_user_id=admin.id
     )
-    invite_url = f"{settings.app_base_url}/register?token={invitation.token}"
+    invite_url = f"{settings.app_base_url}/auth/register?token={invitation.token}"
     inviter_name = " ".join(filter(None, [admin.first_name, admin.last_name])) or admin.email
     try:
         await send_site_invitation_email(str(data.email), invite_url, inviter_name)
