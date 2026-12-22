@@ -3,17 +3,23 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from app.models.plant import CareInfo, NoteLabel, PlantType, UnitType
-from app.schemas.validators import reject_null, validate_past_aware_datetime
+from app.models.plant import NoteLabel, PlantType, UnitType
+from app.schemas.validators import (
+    OptionalName,
+    RequiredName,
+    RequiredText,
+    reject_null,
+    validate_past_aware_datetime,
+)
 
 
 class NoteCreate(BaseModel):
-    note: str
+    note: RequiredText
     label: NoteLabel = NoteLabel.NOTE
 
 
 class NoteUpdate(BaseModel):
-    note: str | None = None
+    note: RequiredText | None = None
     label: NoteLabel | None = None
 
     # `note` is nullable on plant notes; `label` is not.
@@ -69,9 +75,9 @@ class HarvestRead(BaseModel):
 
 class PlantCreate(BaseModel):
     plant_type: PlantType
-    species: str
-    variety: str | None = None
-    plot: str | None = None
+    species: RequiredName
+    variety: OptionalName | None = None
+    plot: OptionalName | None = None
     planted_date: datetime | None = None
 
 
@@ -96,8 +102,6 @@ class PlantRead(BaseModel):
 
 
 class PlantUpdate(BaseModel):
-    variety: str | None = None
-    notes: str | None = None
-    plot: str | None = None
+    variety: OptionalName | None = None
+    plot: OptionalName | None = None
     planted_date: datetime | None = None
-    care: CareInfo | None = None

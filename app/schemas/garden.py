@@ -4,29 +4,36 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.models.plant import NoteLabel
-from app.schemas.validators import reject_null, validate_past_aware_datetime
+from app.schemas.validators import (
+    OptionalText,
+    RequiredLocation,
+    RequiredName,
+    RequiredText,
+    reject_null,
+    validate_past_aware_datetime,
+)
 
 
 class GardenCreate(BaseModel):
-    name: str
-    location: str
-    description: str | None = None
+    name: RequiredName
+    location: RequiredLocation
+    description: OptionalText | None = None
 
 
 class GardenUpdate(BaseModel):
-    name: str | None = None
-    location: str | None = None
-    description: str | None = None
+    name: RequiredName | None = None
+    location: RequiredLocation | None = None
+    description: OptionalText | None = None
 
 
 class GardenNoteCreate(BaseModel):
-    note: str
+    note: RequiredText
     label: NoteLabel = NoteLabel.NOTE
 
 
 class GardenNoteUpdate(BaseModel):
     created_at: datetime | None = None
-    note: str | None = None
+    note: RequiredText | None = None
     label: NoteLabel | None = None
 
     _not_null = field_validator("created_at", "note", "label", mode="before")(reject_null)
