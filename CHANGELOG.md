@@ -1,3 +1,20 @@
+## v2.2.1 (2026-12-21)
+
+### Fix
+
+- **email**: escape user-controlled values in outbound emails
+- **logging**: keep invitation tokens out of the logs
+- **logging**: keep local variables out of tracebacks
+- **logging**: keep invitation tokens out of the logs
+- **members**: return existing membership when accepting an invitation
+- **email**: point email links at the UI's routes
+- **api**: keep a broad fallback around best-effort email sends
+
+### Refactor
+
+- **api**: replace broad exception handlers with specific ones
+- **email**: catch httpx.HTTPError when invite emails fail
+
 ## v2.2.0 (2026-12-04)
 
 ### Feat
