@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60
 
+    # Turn off only where many requests legitimately share one IP or user, such as end-to-end tests.
+    rate_limit_enabled: bool = True
+
     log_level: str = "INFO"
     json_logs: bool = False
 

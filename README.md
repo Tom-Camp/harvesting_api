@@ -238,6 +238,33 @@ Response:
 
 ---
 
+## Rate limits
+
+Requests over a limit get `429 Too Many Requests` with a `Retry-After` header (seconds). The limits are defined in
+`app/rate_limit.py`.
+
+| Endpoint                                      | Limit                                        |
+|-----------------------------------------------|----------------------------------------------|
+| `POST /auth/login`                            | 30/minute per IP, plus the account backoff   |
+| `POST /auth/register`, `/auth/reset-password` | 20/hour per IP                               |
+| `POST /auth/forgot-password`                  | 20/hour per IP and 5/hour per email          |
+| `POST /gardens/{slug}/plants/{id}/care`       | 20/hour per user                             |
+| `POST /gardens/{slug}/plants`                 | 60/hour per user                             |
+| `POST /feedback`                              | 10/hour per user                             |
+| `POST /gardens/{slug}/members/invite`         | 20/hour per user                             |
+| `POST /admin/invitations`                     | 50/hour per user                             |
+
+**Account backoff:** the fifth failed login in a row locks that email for 1 minute, and each further failure doubles
+the lock, up to 15 minutes. A successful login or password reset clears it.
+
+**Client IP:** uvicorn takes it from `X-Forwarded-For`, but only on connections from the addresses in the
+`FORWARDED_ALLOW_IPS` environment variable (default `127.0.0.1`). The reverse proxy must set that header. Anything
+else that calls the API for its users, such as the server-rendered UI, must forward their IP and be listed there too;
+otherwise all its users share one per-IP limit.
+
+Counts are kept in memory, so they reset on restart and assume a single uvicorn worker. Set
+`RATE_LIMIT_ENABLED=false` for end-to-end tests that log in many times from one IP.
+
 ## Development
 
 ### Code quality

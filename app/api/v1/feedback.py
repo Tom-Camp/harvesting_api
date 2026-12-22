@@ -3,13 +3,19 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.auth.dependencies import require_active_user
 from app.models.user import User
+from app.rate_limit import LimitByUser, feedback_limiter
 from app.schemas.feedback import FeedbackCreate, FeedbackResponse
 from app.services import feedback as feedback_service
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=FeedbackResponse)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=FeedbackResponse,
+    dependencies=[Depends(LimitByUser(feedback_limiter))],
+)
 async def submit_feedback(
     payload: FeedbackCreate,
     current_user: User = Depends(require_active_user),
