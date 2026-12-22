@@ -11,9 +11,14 @@ os.environ.setdefault("JWT_SECRET", "test-jwt-secret-at-least-32-chars-long!")
 # Required by app.utils.config.Settings; without these the suite only passes where a local .env sets them.
 os.environ.setdefault("GITHUB_TOKEN", "test-token")
 os.environ.setdefault("GITHUB_REPO", "test/repo")
+# Overrides a local .env: at DEBUG, aiosqlite logs SQL parameters, which breaks the "no email in the logs" tests.
+os.environ.setdefault("LOG_LEVEL", "INFO")
+os.environ["RATE_LIMIT_ENABLED"] = "true"
 
 from collections.abc import AsyncGenerator
 
+import httpx
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -27,8 +32,28 @@ from app.models.garden import Garden
 from app.models.garden_member import GardenMember, GardenMemberRole
 from app.models.plant import Plant, PlantType
 from app.models.user import User, UserRole, UserStatus
+from app.rate_limit import reset_all
 
 _TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits() -> None:
+    """Limits are kept in process memory, so without this the tests would share them."""
+    reset_all()
+
+
+@pytest.fixture(params=["connection_error", "non_2xx_response", "malformed_api_key"])
+def email_error(request: pytest.FixtureRequest) -> Exception:
+    """The ways a call to the email API fails: no response, raise_for_status() on an error response, or a
+    non-httpx error while building the request (httpx encodes header values as ASCII)."""
+    if request.param == "malformed_api_key":
+        return UnicodeEncodeError("ascii", "Bearer \u201dkey", 7, 8, "ordinal not in range(128)")
+    api_request = httpx.Request("POST", "https://api.resend.com/emails")
+    if request.param == "connection_error":
+        return httpx.ConnectError("down", request=api_request)
+    response = httpx.Response(500, request=api_request)
+    return httpx.HTTPStatusError("server error", request=api_request, response=response)
 
 
 @pytest_asyncio.fixture

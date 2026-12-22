@@ -36,11 +36,12 @@ async def get_valid_token(session: AsyncSession, token: str) -> PasswordResetTok
     return record
 
 
-async def consume_token(session: AsyncSession, record: PasswordResetToken, new_password: str) -> None:
-    result = await session.get(User, record.user_id)
-    if result:
-        result.password_hash = hash_password(new_password)
-        session.add(result)
+async def consume_token(session: AsyncSession, record: PasswordResetToken, new_password: str) -> User | None:
+    user = await session.get(User, record.user_id)
+    if user:
+        user.password_hash = hash_password(new_password)
+        session.add(user)
     record.used_at = datetime.now(UTC)
     session.add(record)
     await session.commit()
+    return user

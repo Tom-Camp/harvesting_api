@@ -1,6 +1,7 @@
 import logging
 import uuid
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -9,6 +10,7 @@ from app.auth.dependencies import require_admin
 from app.db import get_session
 from app.email.resend import send_site_invitation_email
 from app.models.user import User, UserStatus
+from app.rate_limit import LimitByUser, site_invite_limiter
 from app.schemas.garden import GardenRead
 from app.schemas.site_invitation import SiteInvitationCreate, SiteInvitationRead
 from app.schemas.user import SetRoleRequest, UserRead
@@ -72,7 +74,12 @@ async def suspend_user(
     return UserRead.model_validate(user)
 
 
-@router.post("/invitations", response_model=SiteInvitationRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/invitations",
+    response_model=SiteInvitationRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(LimitByUser(site_invite_limiter))],
+)
 async def invite_user(
     data: SiteInvitationCreate,
     admin: User = Depends(require_admin),
@@ -81,12 +88,17 @@ async def invite_user(
     invitation = await site_invitation_service.create_site_invitation(
         session, email=str(data.email), invited_by_user_id=admin.id
     )
-    invite_url = f"{settings.app_base_url}/register?token={invitation.token}"
+    invite_url = f"{settings.app_base_url}/auth/register?token={invitation.token}"
     inviter_name = " ".join(filter(None, [admin.first_name, admin.last_name])) or admin.email
     try:
         await send_site_invitation_email(str(data.email), invite_url, inviter_name)
-    except Exception:
+    except httpx.HTTPError:
         logger.exception("Site invitation email failed for invitation_id=%s", invitation.id)
+    # Deliberately broad: the invitation is already committed, so a failed email must not fail the request.
+    except Exception:
+        logger.exception(
+            "Site invitation email failed for invitation_id=%s: unexpected error", invitation.id
+        )
     return SiteInvitationRead.model_validate(invitation)
 
 

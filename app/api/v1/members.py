@@ -1,6 +1,7 @@
 import logging
 import uuid
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +9,7 @@ from app.auth.dependencies import GardenAccess, require_garden_member, require_g
 from app.db import get_session
 from app.email.resend import send_invitation_email
 from app.models.garden_member import GardenMemberRole
+from app.rate_limit import LimitByUser, garden_invite_limiter
 from app.schemas.garden_member import GardenInvitationRead, GardenMemberInvite, GardenMemberRead
 from app.services import garden_member as member_service
 from app.utils.config import settings
@@ -26,7 +28,12 @@ async def list_members(
     return [GardenMemberRead.model_validate(m) for m in members]
 
 
-@router.post("/invite", response_model=GardenInvitationRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/invite",
+    response_model=GardenInvitationRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(LimitByUser(garden_invite_limiter))],
+)
 async def invite_member(
     data: GardenMemberInvite,
     access: GardenAccess = Depends(require_garden_owner),
@@ -38,14 +45,19 @@ async def invite_member(
         invited_by_user_id=access.user.id,
         email=data.email,
     )
-    invite_url = f"{settings.app_base_url}/accept-invitation/{invitation.token}"
+    invite_url = f"{settings.app_base_url}/invitations/{invitation.token}"
     inviter_name = (
         " ".join(filter(None, [access.user.first_name, access.user.last_name])) or access.user.email
     )
     try:
         await send_invitation_email(data.email, invite_url, access.garden.name, inviter_name)
-    except Exception:
+    except httpx.HTTPError:
         logger.exception("Garden invitation email failed for invitation_id=%s", invitation.id)
+    # Deliberately broad: the invitation is already committed, so a failed email must not fail the request.
+    except Exception:
+        logger.exception(
+            "Garden invitation email failed for invitation_id=%s: unexpected error", invitation.id
+        )
     return GardenInvitationRead.model_validate(invitation)
 
 

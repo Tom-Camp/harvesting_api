@@ -2,12 +2,15 @@ import logging
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from pydantic_ai.exceptions import AgentRunError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.garden_advisor import get_latin_name, get_plant_tips
 from app.auth.dependencies import GardenAccess, require_garden_member, require_garden_owner
 from app.db import _SessionLocal, get_session
 from app.models.plant import CareInfo
+from app.rate_limit import LimitByUser, care_limiter, create_plant_limiter
 from app.schemas.plant import CareInfoRead, PlantCreate, PlantRead, PlantUpdate
 from app.services import plant as plant_service
 
@@ -25,10 +28,13 @@ async def _populate_latin_name(
                 plant.latin_name = latin_name
                 session.add(plant)
                 await session.commit()
+    except AgentRunError, SQLAlchemyError, OSError:
+        logger.exception("Failed to populate latin_name for plant %s", plant_id)
+    # Task boundary, deliberately broad.
     # Runs after the response is sent, so nothing upstream handles an error: one that escapes
     # here makes uvicorn drop the connection, and the client's next request on it fails.
     except Exception:
-        logger.exception("Failed to populate latin_name for plant %s", plant_id)
+        logger.exception("Failed to populate latin_name for plant %s: unexpected error", plant_id)
 
 
 router = APIRouter(prefix="/gardens/{slug}/plants", tags=["plants"])
@@ -44,7 +50,12 @@ async def list_plants(
     return [PlantRead.model_validate(p) for p in plants]
 
 
-@router.post("", response_model=PlantRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=PlantRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(LimitByUser(create_plant_limiter))],
+)
 async def add_plant(
     data: PlantCreate,
     background_tasks: BackgroundTasks,
@@ -120,7 +131,9 @@ async def unarchive_plant(
     return PlantRead.model_validate(plant)
 
 
-@router.post("/{plant_id}/care", response_model=CareInfoRead)
+@router.post(
+    "/{plant_id}/care", response_model=CareInfoRead, dependencies=[Depends(LimitByUser(care_limiter))]
+)
 async def get_care_info(
     plant_id: uuid.UUID,
     access: GardenAccess = Depends(require_garden_member),

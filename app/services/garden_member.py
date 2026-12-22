@@ -9,6 +9,10 @@ from app.models.garden_member import GardenInvitation, GardenMember, GardenMembe
 from app.models.user import User
 
 
+class InvitationEmailMismatchError(Exception):
+    """The invitation was issued for a different email address than the accepting user's."""
+
+
 async def get_membership(session: AsyncSession, garden_id: UUID, user_id: UUID) -> GardenMember | None:
     result = await session.execute(
         select(GardenMember).where(
@@ -52,19 +56,28 @@ async def get_invitation_by_token(session: AsyncSession, token: str) -> GardenIn
 
 
 async def accept_invitation(session: AsyncSession, invitation: GardenInvitation, user: User) -> GardenMember:
-    now = datetime.now(UTC)
-    expires = invitation.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if expires < now:
-        raise ValueError("Invitation has expired")
-    if invitation.accepted_at is not None:
-        raise ValueError("Invitation already accepted")
+    """Accept an invitation, returning the membership. Succeeds without changes if already a member."""
+    if invitation.invited_email.lower() != user.email.lower():
+        raise InvitationEmailMismatchError("Invitation was issued for a different email address")
 
-    member = GardenMember(garden_id=invitation.garden_id, user_id=user.id, role=GardenMemberRole.MEMBER)
-    session.add(member)
-    invitation.accepted_at = now
-    session.add(invitation)
+    now = datetime.now(UTC)
+    # Checked before the invitation's own state: logging in auto-accepts pending invitations, so an invitee
+    # who then follows the link is already a member and the invitation is already accepted.
+    member = await get_membership(session, invitation.garden_id, user.id)
+    if member is None:
+        expires = invitation.expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        if expires < now:
+            raise ValueError("Invitation has expired")
+        if invitation.accepted_at is not None:
+            raise ValueError("Invitation already accepted")
+        member = GardenMember(garden_id=invitation.garden_id, user_id=user.id, role=GardenMemberRole.MEMBER)
+        session.add(member)
+
+    if invitation.accepted_at is None:
+        invitation.accepted_at = now
+        session.add(invitation)
     await session.commit()
 
     result = await session.execute(

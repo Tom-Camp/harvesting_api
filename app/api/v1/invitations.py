@@ -21,6 +21,8 @@ async def accept_invitation(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
     try:
         member = await member_service.accept_invitation(session, invitation, user)
+    except member_service.InvitationEmailMismatchError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return GardenMemberRead.model_validate(member)
