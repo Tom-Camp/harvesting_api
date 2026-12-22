@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     EmailStr,
@@ -57,11 +58,28 @@ class UserLogin(BaseModel):
     password: Password
 
 
+_PICTURE_MAX = 2048
+
+
+def _validate_picture_length(v: HttpUrl) -> HttpUrl:
+    """UrlConstraints checks the raw input; percent-encoding can make the stored value longer."""
+    if len(str(v)) > _PICTURE_MAX:
+        raise ValueError(f"must be at most {_PICTURE_MAX} characters once percent-encoded")
+    return v
+
+
+PictureUrl = Annotated[
+    HttpUrl,
+    UrlConstraints(max_length=_PICTURE_MAX, allowed_schemes=["https"]),
+    AfterValidator(_validate_picture_length),
+]
+
+
 class UserUpdate(BaseModel):
     username: str | None = None
     first_name: OptionalName | None = None
     last_name: OptionalName | None = None
-    picture: Annotated[HttpUrl, UrlConstraints(max_length=2048, allowed_schemes=["https"])] | None = None
+    picture: PictureUrl | None = None
 
     @field_serializer("picture")
     def serialize_picture(self, v: HttpUrl | None) -> str | None:

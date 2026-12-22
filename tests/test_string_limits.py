@@ -4,9 +4,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.garden import Garden
-from app.models.plant import Plant
+from app.models.plant import CareInfo, Note, Plant
+from app.models.user import UserStatus
+from app.schemas.user import UserCreate
+from app.services.user import create_user
 
 GARDEN = {"name": "Veggie Patch", "location": "Portland, OR"}
 PLANT = {"plant_type": "vegetable", "species": "pepper"}
@@ -17,6 +21,11 @@ REGISTER = {"email": "new@example.com", "password": "correct-horse-battery-stapl
 def _assert_rejected(response, field: str) -> None:
     assert response.status_code == 422
     assert [e["loc"] for e in response.json()["detail"]] == [["body", field]]
+
+
+def _assert_not_echoed(response, value: str) -> None:
+    assert value not in str(response.json())
+    assert all(set(e) == {"type", "loc", "msg"} for e in response.json()["detail"])
 
 
 @pytest.mark.parametrize(("field", "limit"), [("name", 100), ("location", 200), ("description", 5000)])
@@ -63,6 +72,34 @@ async def test_plant_blank_species_rejected(client: AsyncClient, test_garden: Ga
     _assert_rejected(await client.post(url, json=PLANT | {"species": " "}), "species")
 
 
+@pytest.mark.parametrize("extra", [{"notes": "x"}, {"care": {"care": "x"}}], ids=["notes", "care"])
+async def test_plant_update_ignores_notes_and_care(
+    client: AsyncClient, session: AsyncSession, test_garden: Garden, test_plant: Plant, extra: dict
+):
+    session.add(Note(note="Sprouted", plant_id=test_plant.id))
+    session.add(
+        CareInfo(
+            planting=None,
+            care="Water weekly",
+            harvesting=None,
+            summary=None,
+            latin_name=None,
+            plant_id=test_plant.id,
+        )
+    )
+    await session.commit()
+    url = f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}"
+    before = (await client.get(url)).json()
+
+    response = await client.patch(url, json=extra)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [n["note"] for n in data["notes"]] == ["Sprouted"]
+    assert data["care_info"]["care"] == "Water weekly"
+    assert (data["notes"], data["care_info"]) == (before["notes"], before["care_info"])
+
+
 @pytest.mark.parametrize("on_plant", [True, False], ids=["plant", "garden"])
 async def test_note_limits(client: AsyncClient, test_garden: Garden, test_plant: Plant, on_plant: bool):
     parent = f"/api/v1/gardens/{test_garden.slug}" + (f"/plants/{test_plant.id}" if on_plant else "")
@@ -99,6 +136,7 @@ async def test_user_update_name_limits(client: AsyncClient, field: str):
         "data:image/png;base64,AAAA",
         "not a url",
         "https://example.com/" + "x" * 2048,
+        "https://example.com/" + "é" * 900,  # under the limit until percent-encoded
     ],
 )
 async def test_user_update_picture_rejected(client: AsyncClient, value: str):
@@ -132,6 +170,33 @@ async def test_password_limits(unauthed_client: AsyncClient, test_user, password
     ]:
         response = await unauthed_client.post(f"/api/v1/auth/{path}", json=body | {"password": password})
         _assert_rejected(response, "password")
+        _assert_not_echoed(response, password)
+
+
+async def test_password_at_limit_accepted(session: AsyncSession, unauthed_client: AsyncClient):
+    password = "correct-horse-battery-staple-violet-tractor-monsoon-pickle-lantern-quart"
+    assert len(password.encode()) == 72
+    user = UserCreate(email="limit@example.com", password=password, username="limit")
+    await create_user(session, user, UserStatus.ACTIVE)
+    response = await unauthed_client.post(
+        "/api/v1/auth/login", json={"email": "limit@example.com", "password": password}
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("register", REGISTER | {"password": "password1"}),  # too weak
+        ("reset-password", {"token": "t", "password": "password1"}),
+        # For a missing field, the error's input is the whole body.
+        ("login", {"password": "password1"}),
+    ],
+)
+async def test_validation_error_omits_password(unauthed_client: AsyncClient, path: str, body: dict):
+    response = await unauthed_client.post(f"/api/v1/auth/{path}", json=body)
+    assert response.status_code == 422
+    _assert_not_echoed(response, "password1")
 
 
 async def test_reset_token_limit(unauthed_client: AsyncClient):
