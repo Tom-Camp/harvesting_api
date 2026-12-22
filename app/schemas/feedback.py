@@ -2,6 +2,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+from app.schemas.validators import RequiredName, RequiredText
+
 
 class FeedbackType(StrEnum):
     bug = "bug"
@@ -10,8 +12,8 @@ class FeedbackType(StrEnum):
 
 class FeedbackCreate(BaseModel):
     type: FeedbackType
-    title: str
-    description: str
+    title: RequiredName
+    description: RequiredText
 
 
 class FeedbackResponse(BaseModel):

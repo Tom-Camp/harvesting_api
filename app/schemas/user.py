@@ -1,11 +1,21 @@
 import re
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    HttpUrl,
+    UrlConstraints,
+    field_serializer,
+    field_validator,
+)
 from zxcvbn import zxcvbn
 
 from app.models.user import UserRole, UserStatus
+from app.schemas.validators import OptionalName, Password, Token
 
 _USERNAME_RE = re.compile(r"^[a-z0-9_-]{3,30}$")
 _MIN_ZXCVBN_SCORE = 3
@@ -23,11 +33,11 @@ def _validate_password_strength(v: str) -> str:
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str
+    password: Password
     username: str
-    first_name: str | None = None
-    last_name: str | None = None
-    invitation_token: str | None = None
+    first_name: OptionalName | None = None
+    last_name: OptionalName | None = None
+    invitation_token: Token | None = None
 
     @field_validator("password")
     @classmethod
@@ -44,14 +54,19 @@ class UserCreate(BaseModel):
 
 class UserLogin(BaseModel):
     email: EmailStr
-    password: str
+    password: Password
 
 
 class UserUpdate(BaseModel):
     username: str | None = None
-    first_name: str | None = None
-    last_name: str | None = None
-    picture: str | None = None
+    first_name: OptionalName | None = None
+    last_name: OptionalName | None = None
+    picture: Annotated[HttpUrl, UrlConstraints(max_length=2048, allowed_schemes=["https"])] | None = None
+
+    @field_serializer("picture")
+    def serialize_picture(self, v: HttpUrl | None) -> str | None:
+        """The service writes model_dump() values to a string column."""
+        return str(v) if v is not None else None
 
     @field_validator("username")
     @classmethod
@@ -92,8 +107,8 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str
-    password: str
+    token: Token
+    password: Password
 
     @field_validator("password")
     @classmethod
