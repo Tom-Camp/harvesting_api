@@ -315,3 +315,93 @@ async def test_reset_password_weak_password(unauthed_client: AsyncClient, sessio
         json={"token": token.token, "password": "password123"},
     )
     assert response.status_code == 422
+
+
+async def test_reset_password_revokes_existing_jwts(unauthed_client: AsyncClient, session: AsyncSession):
+    user = await _active_user(session)
+
+    from app.services import password_reset as reset_service
+
+    async def login(password: str) -> dict[str, str]:
+        response = await unauthed_client.post(
+            "/api/v1/auth/login", json={"email": user.email, "password": password}
+        )
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    old_headers = await login("incorrect hoarse tattery pin")
+    assert (await unauthed_client.get("/api/v1/users/me", headers=old_headers)).status_code == 200
+
+    token = await reset_service.create_reset_token(session, user)
+    response = await unauthed_client.post(
+        "/api/v1/auth/reset-password", json={"token": token.token, "password": "NewPassword1!"}
+    )
+    assert response.status_code == 200
+
+    assert (await unauthed_client.get("/api/v1/users/me", headers=old_headers)).status_code == 401
+    new_headers = await login("NewPassword1!")
+    assert (await unauthed_client.get("/api/v1/users/me", headers=new_headers)).status_code == 200
+
+
+async def test_reset_password_invalidates_other_reset_tokens(
+    unauthed_client: AsyncClient, session: AsyncSession
+):
+    from app.services import password_reset as reset_service
+
+    user = await _active_user(session)
+    other_user = User(email="other@example.com", status=UserStatus.ACTIVE)
+    session.add(other_user)
+    await session.commit()
+    first = await reset_service.create_reset_token(session, user)
+    second = await reset_service.create_reset_token(session, user)
+    unrelated = await reset_service.create_reset_token(session, other_user)
+
+    async def reset(token: str) -> int:
+        response = await unauthed_client.post(
+            "/api/v1/auth/reset-password", json={"token": token, "password": "NewPassword1!"}
+        )
+        return response.status_code
+
+    assert await reset(first.token) == 200
+    assert await reset(second.token) == 400
+    assert await reset(unrelated.token) == 200
+
+
+async def test_consume_token_rejects_token_invalidated_after_validation(
+    session: AsyncSession, engine: AsyncEngine
+):
+    """Two resets can both validate their tokens before either consumes one; only the first may succeed."""
+    from app.services import password_reset as reset_service
+
+    user = await _active_user(session)
+    first = await reset_service.create_reset_token(session, user)
+    second = await reset_service.create_reset_token(session, user)
+
+    async with AsyncSession(engine, expire_on_commit=False) as other_session:
+        stale = await reset_service.get_valid_token(other_session, second.token)
+        assert stale is not None
+        assert await reset_service.consume_token(session, first, "NewPassword1!") is not None
+        assert await reset_service.consume_token(other_session, stale, "AttackerPassword1!") is None
+
+
+async def test_login_racing_a_reset_gets_a_revoked_token(
+    unauthed_client: AsyncClient, session: AsyncSession
+):
+    """A login that checked the old password just before a reset must not get a token that outlives it."""
+    from app.services import password_reset as reset_service
+    from app.services import user as user_service
+
+    user = await _active_user(session)
+    token = await reset_service.create_reset_token(session, user)
+    record_login = user_service.record_login
+
+    async def reset_then_record_login(login_session: AsyncSession, login_user: User) -> User:
+        await reset_service.consume_token(session, token, "NewPassword1!")
+        return await record_login(login_session, login_user)
+
+    with patch("app.api.v1.auth.user_service.record_login", new=reset_then_record_login):
+        login = await unauthed_client.post(
+            "/api/v1/auth/login", json={"email": user.email, "password": "incorrect hoarse tattery pin"}
+        )
+
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert (await unauthed_client.get("/api/v1/users/me", headers=headers)).status_code == 401

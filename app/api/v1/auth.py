@@ -86,9 +86,12 @@ async def login(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account suspended")
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account pending approval")
+    # Created before the calls below reload the user: if a password reset commits meanwhile, this login used the old
+    # password and must not pick up the new token_version.
+    access_token = create_access_token(user.id, user.token_version)
     await member_service.accept_pending_invitations(session, user)
     await user_service.record_login(session, user)
-    return TokenResponse(access_token=create_access_token(user.id))
+    return TokenResponse(access_token=access_token)
 
 
 async def _send_password_reset(session_factory: async_sessionmaker[AsyncSession], email: str) -> None:
@@ -140,10 +143,12 @@ async def reset_password(
     data: ResetPasswordRequest,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str]:
+    invalid = HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset token")
     record = await reset_service.get_valid_token(session, data.token)
     if not record:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset token")
+        raise invalid
     user = await reset_service.consume_token(session, record, data.password)
-    if user:
-        login_backoff.clear(user.email)
+    if not user:
+        raise invalid
+    login_backoff.clear(user.email)
     return {"message": "Password reset successful."}

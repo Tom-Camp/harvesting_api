@@ -1,8 +1,10 @@
 import uuid
 
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User
+from app.models.user import User, UserRole
+from app.services import user as user_service
 
 
 async def test_list_users(admin_client: AsyncClient, test_user: User):
@@ -62,3 +64,18 @@ async def test_set_user_role_not_found(admin_client: AsyncClient):
         json={"role": "admin"},
     )
     assert response.status_code == 404
+
+
+async def test_suspend_revokes_tokens(session: AsyncSession, test_user: User):
+    user = await session.get(User, test_user.id)
+    assert user is not None
+    assert (await user_service.suspend_user(session, user)).token_version == 1
+    # Approving again must not bring the old tokens back.
+    assert (await user_service.approve_user(session, user)).token_version == 1
+
+
+async def test_role_change_revokes_tokens(session: AsyncSession, test_user: User):
+    user = await session.get(User, test_user.id)
+    assert user is not None
+    assert (await user_service.set_role(session, user, UserRole.USER)).token_version == 0  # unchanged role
+    assert (await user_service.set_role(session, user, UserRole.ADMIN)).token_version == 1

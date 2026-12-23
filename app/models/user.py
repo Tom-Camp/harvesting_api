@@ -49,6 +49,8 @@ class User(ModelBase, table=True):
             nullable=False,
         ),
     )
+    # Copied into each JWT; a token is only valid while the two match. See revoke_access_tokens().
+    token_version: int = Field(default=0, nullable=False, sa_column_kwargs={"server_default": text("0")})
     first_login: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
