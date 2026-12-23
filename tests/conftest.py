@@ -26,7 +26,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
 
 from app.auth.dependencies import get_current_user, require_active_user
-from app.db import get_session
+from app.db import get_session, get_session_factory
 from app.main import app
 from app.models.garden import Garden
 from app.models.garden_member import GardenMember, GardenMemberRole
@@ -248,6 +248,9 @@ async def member_client(
 @pytest_asyncio.fixture
 async def unauthed_client(engine) -> AsyncGenerator[AsyncClient]:
     app.dependency_overrides[get_session] = _session_override(engine)
+    app.dependency_overrides[get_session_factory] = lambda: async_sessionmaker(
+        engine, expire_on_commit=False
+    )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()

@@ -137,6 +137,7 @@ async def set_role(session: AsyncSession, user: User, role: UserRole) -> User:
 
 async def ensure_admin(session: AsyncSession, email: str) -> None:
     """Startup bootstrap: promote the admin_email user if they already exist."""
+    email = email.lower()  # comes from settings, so no schema has normalised it
     try:
         result = await session.execute(select(User).where(User.email == email))
         user = result.scalar_one_or_none()
