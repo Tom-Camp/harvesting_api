@@ -49,6 +49,22 @@ jobs:
           enable_code_security: 'true'
           fail_on_severity: 'high'
 
+      # Argus passes with 0 findings when Bandit crashes or its output can't be
+      # parsed. It only adds a "Scanner Health" section to the summary, so fail on that.
+      - name: Check that Bandit ran cleanly
+        if: ${{ !cancelled() }}
+        run: |
+          summary=scanner-summaries/bandit.md
+          if [ ! -s "$summary" ]; then
+            echo "::error::Bandit produced no summary ($summary is missing or empty)"
+            exit 1
+          fi
+          if grep -q '^## Scanner Health' "$summary"; then
+            echo "::error::Bandit did not run cleanly, so its results can't be trusted"
+            sed -n '/^## Scanner Health/,/^## Scanner Results/p' "$summary"
+            exit 1
+          fi
+
       - name: Run OpenGrep
         if: ${{ !cancelled() }} # still scan when an earlier scanner fails
         uses: huntridge-labs/argus/.github/actions/scanner-opengrep@e89593e8447b8504996b7e5c0ab27a423fe0a045 # 1.16.1
