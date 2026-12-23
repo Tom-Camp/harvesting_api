@@ -1,10 +1,11 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict
 
 from app.models.garden_member import GardenMemberRole
 from app.schemas.user import UserRead
+from app.schemas.validators import Email
 
 
 class GardenMemberRead(BaseModel):
@@ -28,4 +29,4 @@ class GardenInvitationRead(BaseModel):
 
 
 class GardenMemberInvite(BaseModel):
-    email: EmailStr
+    email: Email

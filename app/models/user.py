@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Column, DateTime
+from sqlalchemy import Column, DateTime, Index, text
 from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, Relationship
 
@@ -26,6 +26,9 @@ class UserRole(StrEnum):
 
 
 class User(ModelBase, table=True):
+    # Request schemas lowercase emails; this index also covers rows written any other way.
+    __table_args__ = (Index("ix_user_email_lower", text("lower(email)"), unique=True),)
+
     email: str = Field(unique=True, index=True)
     username: str | None = Field(default=None, unique=True, index=True)
     password_hash: str | None = None

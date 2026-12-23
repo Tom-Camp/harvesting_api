@@ -1,5 +1,8 @@
+import asyncio
 import logging
+from collections.abc import MutableMapping
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import asyncpg
@@ -8,6 +11,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlmodel import SQLModel, select
 
+from app.main import app
 from app.models.password_reset import PasswordResetToken
 from app.models.user import User, UserStatus
 from app.schemas.user import UserCreate
@@ -50,6 +54,56 @@ async def test_forgot_password_sends_email(unauthed_client: AsyncClient, session
     _, reset_url = mock_send.call_args.args
     record = (await session.execute(select(PasswordResetToken))).scalar_one()
     assert reset_url == f"{settings.app_base_url}/auth/reset-password?token={record.token}"
+
+
+async def test_forgot_password_ignores_email_case(unauthed_client: AsyncClient, session: AsyncSession):
+    await _active_user(session)
+
+    with patch("app.api.v1.auth.send_password_reset_email", new=AsyncMock()) as mock_send:
+        await unauthed_client.post("/api/v1/auth/forgot-password", json={"email": "Reset@Example.com"})
+
+    mock_send.assert_awaited_once()
+
+
+async def test_forgot_password_responds_before_looking_up_the_account(unauthed_client: AsyncClient):
+    """The response time must not depend on whether the account exists. Calls the app directly because the test
+    client only returns once background tasks have finished."""
+    events: list[str] = []
+    body = b'{"email": "reset@example.com"}'
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/v1/auth/forgot-password",
+        "raw_path": b"/api/v1/auth/forgot-password",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+        "client": ("127.0.0.1", 1234),
+        "server": ("test", 80),
+    }
+    requests = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive() -> dict[str, Any]:
+        if requests:
+            return requests.pop()
+        await asyncio.Event().wait()  # the client stays connected
+        raise AssertionError("unreachable")
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        if message["type"] == "http.response.body" and message.get("body"):
+            events.append("response sent")
+
+    async def lookup(*_: object) -> None:
+        await asyncio.sleep(0.05)  # let anything already queued for the client go out first
+        events.append("lookup")
+
+    with patch("app.api.v1.auth.reset_service.get_user_by_email", new=lookup):
+        await app(scope, receive, send)
+
+    assert events == ["response sent", "lookup"]
 
 
 async def test_forgot_password_unknown_email_still_200(unauthed_client: AsyncClient):

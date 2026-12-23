@@ -1,10 +1,13 @@
 from datetime import UTC, datetime, timedelta
 
-from httpx import AsyncClient
+import pytest
+from httpx import AsyncClient, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
 
 from app.models.site_invitation import SiteInvitation
-from app.models.user import User
+from app.models.user import User, UserRole, UserStatus
 from app.schemas.user import UserCreate
 
 
@@ -35,20 +38,83 @@ async def test_register(unauthed_client: AsyncClient, session: AsyncSession, adm
     assert response.json()["message"] == "Registration successful."
 
 
-async def test_register_duplicate_email(
-    unauthed_client: AsyncClient, session: AsyncSession, admin_user: User, test_user: User
-):
-    invitation = await _invite(session, admin_user, test_user.email)
-    response = await unauthed_client.post(
+async def _register(client: AsyncClient, email: str, username: str, token: str) -> Response:
+    return await client.post(
         "/api/v1/auth/register",
         json={
-            "email": test_user.email,
-            "username": "testuser2",
+            "email": email,
+            "username": username,
             "password": "SecurePassword1!",
-            "invitation_token": invitation.token,
+            "invitation_token": token,
         },
     )
-    assert response.status_code == 409
+
+
+@pytest.mark.parametrize("email", ["testuser@example.com", "TestUser@Example.com"])
+async def test_register_duplicate_email_matches_invalid_invitation(
+    unauthed_client: AsyncClient, session: AsyncSession, admin_user: User, test_user: User, email: str
+):
+    """The response must not reveal that the email has an account."""
+    invitation = await _invite(session, admin_user, test_user.email)
+    duplicate = await _register(unauthed_client, email, "testuser2", invitation.token)
+    invalid = await _register(unauthed_client, "nobody@example.com", "testuser3", "not-a-token")
+
+    assert duplicate.status_code == invalid.status_code == 400
+    assert duplicate.json() == invalid.json()
+    await session.refresh(invitation)
+    assert invitation.accepted_at is None
+
+
+async def test_register_duplicate_email_containing_username(
+    unauthed_client: AsyncClient, session: AsyncSession, admin_user: User
+):
+    """Database errors can quote the email, so the word "username" in one must not look like a taken username."""
+    session.add(User(email="username@example.com", status=UserStatus.ACTIVE))
+    invitation = await _invite(session, admin_user, "username@example.com")
+    response = await _register(unauthed_client, "username@example.com", "freename", invitation.token)
+    assert response.status_code == 400
+
+
+async def test_register_stores_lowercase_email(
+    unauthed_client: AsyncClient, session: AsyncSession, admin_user: User
+):
+    invitation = await _invite(session, admin_user, "bob@example.com")
+    response = await _register(unauthed_client, "Bob@Example.com", "bob", invitation.token)
+    assert response.status_code == 201
+    result = await session.execute(select(User.email).where(User.username == "bob"))
+    assert result.scalar_one() == "bob@example.com"
+
+
+@pytest.mark.parametrize("login_email", ["bob@example.com", "Bob@Example.com", "BOB@EXAMPLE.COM"])
+async def test_login_ignores_email_case(
+    unauthed_client: AsyncClient, session: AsyncSession, login_email: str
+):
+    from app.services import user as user_service
+
+    await user_service.create_user(
+        session=session,
+        user=UserCreate(email="Bob@Example.com", username="bob", password="incorrect hoarse tattery pin"),
+        initial_status=UserStatus.ACTIVE,
+    )
+    response = await unauthed_client.post(
+        "/api/v1/auth/login", json={"email": login_email, "password": "incorrect hoarse tattery pin"}
+    )
+    assert response.status_code == 200
+
+
+async def test_database_rejects_emails_that_differ_only_by_case(session: AsyncSession, test_user: User):
+    session.add(User(email=test_user.email.upper()))
+    with pytest.raises(IntegrityError):
+        await session.commit()
+
+
+async def test_ensure_admin_ignores_email_case(session: AsyncSession, pending_user: User):
+    from app.services import user as user_service
+
+    await user_service.ensure_admin(session, "Pending@Example.com")
+    user = await session.get(User, pending_user.id)
+    assert user is not None
+    assert user.role == UserRole.ADMIN
 
 
 async def test_register_password_too_weak(unauthed_client: AsyncClient):
@@ -88,7 +154,6 @@ async def test_login_pending_user(unauthed_client: AsyncClient, session: AsyncSe
 
 
 async def test_login_success(unauthed_client: AsyncClient, session: AsyncSession):
-    from app.models.user import UserStatus
     from app.services import user as user_service
 
     user = await user_service.create_user(
@@ -112,7 +177,6 @@ async def test_login_success(unauthed_client: AsyncClient, session: AsyncSession
 
 
 async def test_login_records_first_and_last_login(unauthed_client: AsyncClient, session: AsyncSession):
-    from app.models.user import UserStatus
     from app.services import user as user_service
 
     user = await user_service.create_user(

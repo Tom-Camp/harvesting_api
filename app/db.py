@@ -10,6 +10,11 @@ engine = create_async_engine(settings.database_url, pool_pre_ping=True, hide_par
 _SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """For background tasks, which run after the response and so need a session of their own."""
+    return _SessionLocal
+
+
 async def get_session() -> AsyncGenerator[AsyncSession]:
     async with _SessionLocal() as session:
         yield session

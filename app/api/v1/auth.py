@@ -1,12 +1,12 @@
 import logging
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.tokens import create_access_token
-from app.db import get_session
+from app.db import get_session, get_session_factory
 from app.email.resend import send_password_reset_email
 from app.models.user import UserStatus
 from app.rate_limit import (
@@ -43,25 +43,30 @@ async def register(
     user: UserCreate,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str]:
-    # Registration is invite-only: every failure gets the same response, before any DB write.
+    # Registration is invite-only: every failure except a taken username gets the same response.
     invalid = HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired invitation")
     if not user.invitation_token:
         raise invalid
     invitation = await site_invitation_service.get_site_invitation_by_token(session, user.invitation_token)
     if not invitation:
         raise invalid
-    reason = site_invitation_service.validate_invitation(invitation, str(user.email))
+    reason = site_invitation_service.validate_invitation(invitation, user.email)
     if reason:
         logger.info("Rejected registration for invitation_id=%s: %s", invitation.id, reason)
         raise invalid
 
+    invitation_id = invitation.id  # read now: a rollback expires the invitation
     try:
         new_user = await user_service.register_invited_user(session, user, invitation)
     except IntegrityError as exc:
-        detail = (
-            "Username already taken" if "username" in str(exc.orig).lower() else "Email already registered"
-        )
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
+        # Looked up rather than read from the error, whose text can include the submitted email.
+        if await user_service.get_user_by_username(session, user.username):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Username already taken"
+            ) from exc
+        # The email has an account. Usernames are public, but that must not be revealed.
+        logger.info("Rejected registration for invitation_id=%s: email already registered", invitation_id)
+        raise invalid from exc
 
     await member_service.accept_pending_invitations(session, new_user)
     return {"message": "Registration successful."}
@@ -72,11 +77,11 @@ async def login(
     data: UserLogin,
     session: AsyncSession = Depends(get_session),
 ) -> TokenResponse:
-    login_backoff.attempt(str(data.email))
+    login_backoff.attempt(data.email)
     user = await user_service.authenticate(session=session, user_data=data)
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
-    login_backoff.clear(str(data.email))
+    login_backoff.clear(data.email)
     if user.status == UserStatus.SUSPENDED:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account suspended")
     if user.status != UserStatus.ACTIVE:
@@ -86,6 +91,29 @@ async def login(
     return TokenResponse(access_token=create_access_token(user.id))
 
 
+async def _send_password_reset(session_factory: async_sessionmaker[AsyncSession], email: str) -> None:
+    """Email a reset link if the address is registered. Logs failures by user ID, never by email."""
+    user_id = None
+    try:
+        async with session_factory() as session:
+            user = await reset_service.get_user_by_email(session, email)
+            if not user:
+                return
+            user_id = user.id
+            token = await reset_service.create_reset_token(session, user)
+        reset_url = f"{settings.app_base_url}/auth/reset-password?token={token.token}"
+        await send_password_reset_email(user.email, reset_url)
+    # asyncpg raises a plain OSError when it cannot connect; SQLAlchemy does not wrap it.
+    except SQLAlchemyError, OSError:
+        logger.exception("Password reset token creation failed for user_id=%s", user_id)
+    except httpx.HTTPError:
+        logger.exception("Password reset email failed for user_id=%s", user_id)
+    # Deliberately broad: nothing above a background task handles its errors. Known cases: asyncpg's own errors when
+    # Postgres refuses a connection, and errors raised while building the email request (e.g. a malformed API key).
+    except Exception:
+        logger.exception("Password reset failed for user_id=%s: unexpected error", user_id)
+
+
 @router.post(
     "/forgot-password",
     status_code=status.HTTP_200_OK,
@@ -93,28 +121,13 @@ async def login(
 )
 async def forgot_password(
     data: ForgotPasswordRequest,
-    session: AsyncSession = Depends(get_session),
+    background_tasks: BackgroundTasks,
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
 ) -> dict[str, str]:
     # Counted before the lookup, so that a 429 does not reveal whether the email is registered.
-    forgot_password_email_limiter.check(str(data.email).lower())
-    user = await reset_service.get_user_by_email(session, str(data.email))
-    if user:
-        # Only registered emails get here, so an error that escapes would reveal that the account exists.
-        user_id = user.id  # read now: a rollback expires the user, and reading it then needs a reload
-        try:
-            token = await reset_service.create_reset_token(session, user)
-            reset_url = f"{settings.app_base_url}/auth/reset-password?token={token.token}"
-            await send_password_reset_email(user.email, reset_url)
-        # asyncpg raises a plain OSError when it cannot connect; SQLAlchemy does not wrap it.
-        except SQLAlchemyError, OSError:
-            logger.exception("Password reset token creation failed for user_id=%s", user_id)
-            await session.rollback()
-        except httpx.HTTPError:
-            logger.exception("Password reset email failed for user_id=%s", user_id)
-        # Deliberately broad, for the reason above. Known cases: asyncpg's own errors when Postgres refuses
-        # a connection, and errors raised while building the email request (e.g. a malformed API key).
-        except Exception:
-            logger.exception("Password reset failed for user_id=%s: unexpected error", user_id)
+    forgot_password_email_limiter.check(data.email)
+    # Even the lookup waits until the response is sent, so its timing cannot reveal whether the account exists.
+    background_tasks.add_task(_send_password_reset, session_factory, data.email)
     return {"message": "If that email is registered you will receive a reset link shortly."}
 
 

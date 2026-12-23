@@ -7,7 +7,6 @@ from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
-    EmailStr,
     HttpUrl,
     UrlConstraints,
     field_serializer,
@@ -16,7 +15,7 @@ from pydantic import (
 from zxcvbn import zxcvbn
 
 from app.models.user import UserRole, UserStatus
-from app.schemas.validators import OptionalName, Password, Token
+from app.schemas.validators import Email, OptionalName, Password, Token
 
 _USERNAME_RE = re.compile(r"^[a-z0-9_-]{3,30}$")
 _MIN_ZXCVBN_SCORE = 3
@@ -33,7 +32,7 @@ def _validate_password_strength(v: str) -> str:
 
 
 class UserCreate(BaseModel):
-    email: EmailStr
+    email: Email
     password: Password
     username: str
     first_name: OptionalName | None = None
@@ -54,7 +53,7 @@ class UserCreate(BaseModel):
 
 
 class UserLogin(BaseModel):
-    email: EmailStr
+    email: Email
     password: Password
 
 
@@ -121,7 +120,7 @@ class TokenResponse(BaseModel):
 
 
 class ForgotPasswordRequest(BaseModel):
-    email: EmailStr
+    email: Email
 
 
 class ResetPasswordRequest(BaseModel):

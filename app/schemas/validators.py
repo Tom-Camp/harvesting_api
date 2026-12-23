@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, StringConstraints
+from pydantic import AfterValidator, EmailStr, StringConstraints
 
 # Limits for user-supplied strings. Values are stripped first, as they are when a model is saved, so a
 # whitespace-only value fails a Required* type. Optional text may be empty: PATCH ignores null on some
@@ -19,6 +19,10 @@ RequiredLocation = Annotated[
 ]
 RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=_TEXT_MAX)]
 OptionalText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=_TEXT_MAX)]
+
+# Emails are stored and compared in lowercase, so that Bob@x.com and bob@x.com are one account. Use this rather than
+# EmailStr in every request schema: lookups match exactly.
+Email = Annotated[EmailStr, AfterValidator(str.lower)]
 
 # Invitation and reset tokens are 43 characters (secrets.token_urlsafe(32)).
 Token = Annotated[str, StringConstraints(max_length=255)]

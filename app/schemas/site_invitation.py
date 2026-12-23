@@ -1,11 +1,13 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.validators import Email
 
 
 class SiteInvitationCreate(BaseModel):
-    email: EmailStr
+    email: Email
 
 
 class SiteInvitationRead(BaseModel):
