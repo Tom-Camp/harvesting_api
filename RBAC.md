@@ -17,6 +17,8 @@ Pending and suspended users can't log in. If one holds a valid token, it only al
 Admins receive a synthetic Owner membership on any garden, giving them full access regardless of
 explicit membership.
 
+The last active admin can't be demoted, suspended or deleted (`409`).
+
 ### System Role Permissions
 
 | Permission                | Admin | User (member) | Unauthenticated |

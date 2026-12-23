@@ -58,7 +58,8 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-API docs are available at [http://localhost:8000/docs](http://localhost:8000/docs).
+API docs are available at [http://localhost:8000/docs](http://localhost:8000/docs) when `DOCS_ENABLED=true` is set, as it
+is in `.env.example`. The setting defaults to `false`, so production doesn't serve `/docs`, `/redoc` or `/openapi.json`.
 
 ### 6. (Optional) Seed sample data
 

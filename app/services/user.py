@@ -87,7 +87,24 @@ async def list_users(session: AsyncSession) -> list[User]:
     return list(result.scalars().all())
 
 
+async def _ensure_not_last_admin(session: AsyncSession, user: User) -> None:
+    """Refuse (409) to take admin access from the only active admin. Call it in the transaction that does so."""
+    # The row locks make concurrent removals take turns, so that two admins can't remove each other. Ordered so
+    # that they lock in the same sequence and can't deadlock.
+    result = await session.execute(
+        select(User.id)
+        .where(User.role == UserRole.ADMIN, User.status == UserStatus.ACTIVE)
+        .order_by(col(User.id))
+        .with_for_update()
+    )
+    if list(result.scalars().all()) == [user.id]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Cannot remove the last active admin"
+        )
+
+
 async def delete_user(session: AsyncSession, user: User) -> None:
+    await _ensure_not_last_admin(session, user)
     await session.delete(user)
     await session.commit()
 
@@ -126,6 +143,7 @@ def revoke_access_tokens(user: User) -> None:
 
 
 async def suspend_user(session: AsyncSession, user: User) -> User:
+    await _ensure_not_last_admin(session, user)
     user.status = UserStatus.SUSPENDED
     revoke_access_tokens(user)
     session.add(user)
@@ -135,6 +153,8 @@ async def suspend_user(session: AsyncSession, user: User) -> User:
 
 
 async def set_role(session: AsyncSession, user: User, role: UserRole) -> User:
+    if role != UserRole.ADMIN:
+        await _ensure_not_last_admin(session, user)
     if user.role != role:
         user.role = role
         revoke_access_tokens(user)

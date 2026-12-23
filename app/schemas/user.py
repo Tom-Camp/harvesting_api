@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -94,7 +94,8 @@ class UserUpdate(BaseModel):
 
 
 class SetRoleRequest(BaseModel):
-    role: UserRole
+    # Not every UserRole: UNAUTHENTICATED describes a caller without an account.
+    role: Literal[UserRole.USER, UserRole.ADMIN]
 
 
 class UserRead(BaseModel):
