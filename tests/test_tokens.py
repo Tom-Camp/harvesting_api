@@ -1,16 +1,33 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 import pytest
 
-from app.auth.tokens import create_access_token, decode_access_token
+from app.auth.tokens import AUDIENCE, ISSUER, create_access_token, decode_access_token
+from app.utils.config import settings
+
+
+def _encode(secret: str = settings.jwt_secret, **overrides: Any) -> str:
+    """A valid token, except for the overrides. An override of None leaves the claim out."""
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(uuid.uuid4()),
+        "iat": now,
+        "exp": now + timedelta(minutes=60),
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "token_version": 0,
+    } | overrides
+    return jwt.encode({k: v for k, v in payload.items() if v is not None}, secret, algorithm="HS256")
 
 
 def test_create_and_decode_access_token():
     user_id = uuid.uuid4()
-    token = create_access_token(user_id)
-    assert decode_access_token(token) == user_id
+    claims = decode_access_token(create_access_token(user_id, 3))
+    assert claims.user_id == user_id
+    assert claims.token_version == 3
 
 
 def test_decode_access_token_invalid():
@@ -19,26 +36,28 @@ def test_decode_access_token_invalid():
 
 
 def test_decode_access_token_wrong_secret():
-    user_id = uuid.uuid4()
-    payload = {
-        "sub": str(user_id),
-        "iat": datetime.now(UTC),
-        "exp": datetime.now(UTC) + timedelta(minutes=60),
-    }
-    bad_token = jwt.encode(payload, "wrong-secret-that-is-long-enough-for-hs256", algorithm="HS256")
-    with pytest.raises(jwt.PyJWTError):
-        decode_access_token(bad_token)
+    with pytest.raises(jwt.InvalidSignatureError):
+        decode_access_token(_encode(secret="wrong-secret-that-is-long-enough-for-hs256"))
 
 
 def test_decode_access_token_expired():
-    user_id = uuid.uuid4()
-    payload = {
-        "sub": str(user_id),
-        "iat": datetime.now(UTC) - timedelta(hours=2),
-        "exp": datetime.now(UTC) - timedelta(hours=1),
-    }
-    from app.utils.config import settings
+    with pytest.raises(jwt.ExpiredSignatureError):
+        decode_access_token(_encode(exp=datetime.now(UTC) - timedelta(hours=1)))
 
-    expired_token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
-    with pytest.raises(jwt.PyJWTError):
-        decode_access_token(expired_token)
+
+def test_decode_access_token_wrong_issuer():
+    with pytest.raises(jwt.InvalidIssuerError):
+        decode_access_token(_encode(iss="someone-else"))
+
+
+def test_decode_access_token_wrong_audience():
+    with pytest.raises(jwt.InvalidAudienceError):
+        decode_access_token(_encode(aud="someone-else"))
+
+
+@pytest.mark.parametrize("claim", ["sub", "iat", "exp", "iss", "aud", "token_version"])
+def test_decode_access_token_missing_claim(claim: str):
+    decode_access_token(_encode())  # valid with every claim present
+    overrides: dict[str, Any] = {claim: None}
+    with pytest.raises(jwt.MissingRequiredClaimError):
+        decode_access_token(_encode(**overrides))

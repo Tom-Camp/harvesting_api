@@ -119,8 +119,15 @@ async def approve_user(session: AsyncSession, user: User) -> User:
     return user
 
 
+def revoke_access_tokens(user: User) -> None:
+    """Invalidate every JWT issued to the user so far. The caller must commit, then refresh the user."""
+    # Incremented by the database, so that concurrent revocations cannot overwrite each other.
+    user.token_version = col(User.token_version) + 1  # type: ignore[assignment]
+
+
 async def suspend_user(session: AsyncSession, user: User) -> User:
     user.status = UserStatus.SUSPENDED
+    revoke_access_tokens(user)
     session.add(user)
     await session.commit()
     await session.refresh(user)
@@ -128,7 +135,9 @@ async def suspend_user(session: AsyncSession, user: User) -> User:
 
 
 async def set_role(session: AsyncSession, user: User, role: UserRole) -> User:
-    user.role = role
+    if user.role != role:
+        user.role = role
+        revoke_access_tokens(user)
     session.add(user)
     await session.commit()
     await session.refresh(user)
@@ -143,7 +152,9 @@ async def ensure_admin(session: AsyncSession, email: str) -> None:
         user = result.scalar_one_or_none()
         if user and (user.status != UserStatus.ACTIVE or user.role != UserRole.ADMIN):
             user.status = UserStatus.ACTIVE
-            user.role = UserRole.ADMIN
+            if user.role != UserRole.ADMIN:
+                user.role = UserRole.ADMIN
+                revoke_access_tokens(user)
             session.add(user)
             await session.commit()
             logger.info("admin_bootstrapped", email=email)
