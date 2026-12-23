@@ -12,7 +12,7 @@ resources based on the user's role within the organization.
 `tests/test_authz.py` checks these rules against every route. A new route needs an entry there, or the test suite fails;
 keep the tables below in step.
 
-Pending and suspended users can only view their own user. Every other permission needs an active account.
+Pending and suspended users can't log in. If one holds a valid token, it only allows viewing their own user.
 
 Admins receive a synthetic Owner membership on any garden, giving them full access regardless of
 explicit membership.
@@ -50,9 +50,7 @@ explicit membership.
 | Submit Feedback           | Y     | Y             | N               |
 | List all Gardens          | Y     | N             | N               |
 | Read User                 | Y     | N             | N               |
-| Update User               | Y     | N             | N               |
 | List Users                | Y     | N             | N               |
-| Create User               | Y     | N             | N               |
 | Update User Roles         | Y     | N             | N               |
 | Delete User               | Y     | N             | N               |
 | Approve / Suspend User    | Y     | N             | N               |
