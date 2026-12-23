@@ -42,7 +42,7 @@ def upgrade() -> None:
     op.execute('UPDATE "user" SET email = lower(email) WHERE email <> lower(email)')
     for table in ("siteinvitation", "gardeninvitation"):
         op.execute(
-            f"UPDATE {table} SET invited_email = lower(invited_email) "  # noqa: S608  # fixed table names
+            f"UPDATE {table} SET invited_email = lower(invited_email) "  # nosec B608  # noqa: S608  # fixed table names
             "WHERE invited_email <> lower(invited_email)"
         )
     op.create_index("ix_user_email_lower", "user", [sa.text("lower(email)")], unique=True)

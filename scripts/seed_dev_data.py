@@ -57,7 +57,7 @@ class SeedError(RuntimeError):
 
 
 # Dev-only credentials. Never reuse these anywhere real.
-DEV_PASSWORD = "seed-Garden-Dev-2026!"  # noqa: S105
+DEV_PASSWORD = "seed-Garden-Dev-2026!"  # nosec B105  # noqa: S105
 
 
 # --------------------------------------------------------------------------------------------

@@ -55,6 +55,10 @@ ignore = ["E501", "B008"]  # E501: line length enforced by ruff-format; B008: De
 quote-style = "double"
 indent-style = "space"
 
+# Keep this here, not in a .bandit file: Argus passes the config with `-c`, which rejects the INI format.
+[tool.bandit]
+exclude_dirs = ["tests"]
+
 [tool.mypy]
 python_version = "3.14"
 plugins = ["pydantic.mypy"]
