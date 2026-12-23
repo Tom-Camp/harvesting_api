@@ -15,7 +15,7 @@ os.environ.setdefault("GITHUB_REPO", "test/repo")
 os.environ.setdefault("LOG_LEVEL", "INFO")
 os.environ["RATE_LIMIT_ENABLED"] = "true"
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 
 import httpx
 import pytest
@@ -26,6 +26,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
 
 from app.auth.dependencies import get_current_user, require_active_user
+from app.auth.tokens import create_access_token
 from app.db import get_session, get_session_factory
 from app.main import app
 from app.models.garden import Garden
@@ -254,3 +255,26 @@ async def unauthed_client(engine) -> AsyncGenerator[AsyncClient]:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def authed_client(unauthed_client: AsyncClient) -> AsyncGenerator[Callable[[User], AsyncClient]]:
+    """Factory for clients that send a real JWT, so requests go through the whole auth path.
+
+    Don't combine it with the fixtures above that override the auth dependencies: overrides apply to the whole app.
+    """
+    clients: list[AsyncClient] = []
+
+    def make(user: User) -> AsyncClient:
+        token = create_access_token(user.id, user.token_version)
+        c = AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        await c.aclose()
