@@ -9,6 +9,11 @@ resources based on the user's role within the organization.
 
 ## Matrix
 
+`tests/test_authz.py` checks these rules against every route. A new route needs an entry there, or the test suite fails;
+keep the tables below in step.
+
+Pending and suspended users can only view their own user. Every other permission needs an active account.
+
 Admins receive a synthetic Owner membership on any garden, giving them full access regardless of
 explicit membership.
 
@@ -38,13 +43,22 @@ explicit membership.
 | Add Note                  | Y     | Y             | N               |
 | Update Note               | Y     | Y             | N               |
 | Delete Note               | Y     | Y             | N               |
+| List / View Garden Notes  | Y     | Y             | N               |
+| Add Garden Note           | Y     | Y             | N               |
+| Update Garden Note        | Y     | Y             | N               |
+| Delete Garden Note        | Y     | Y             | N               |
+| Submit Feedback           | Y     | Y             | N               |
+| List all Gardens          | Y     | N             | N               |
 | Read User                 | Y     | N             | N               |
 | Update User               | Y     | N             | N               |
 | List Users                | Y     | N             | N               |
 | Create User               | Y     | N             | N               |
 | Update User Roles         | Y     | N             | N               |
 | Delete User               | Y     | N             | N               |
+| Approve / Suspend User    | Y     | N             | N               |
 | Invite User               | Y     | N             | N               |
+| List User Invitations     | Y     | N             | N               |
+| View own User             | Y     | Y             | N               |
 | Edit own User             | Y     | Y             | N               |
 
 
@@ -74,3 +88,7 @@ Garden members have one of two roles: `owner` or `member`.
 | Add Note                  | Y     | Y      |
 | Update Note               | Y     | Y      |
 | Delete Note               | Y     | Y      |
+| List / View Garden Notes  | Y     | Y      |
+| Add Garden Note           | Y     | Y      |
+| Update Garden Note        | Y     | Y      |
+| Delete Garden Note        | Y     | Y      |
