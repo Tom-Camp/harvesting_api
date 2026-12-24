@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +18,7 @@ from app.models.password_reset import PasswordResetToken
 from app.models.plant import CareInfo, Harvest, Note, Plant, UnitType
 from app.models.site_invitation import SiteInvitation
 from app.models.user import User
+from app.services import garden_member as member_service
 
 
 async def _count(session: AsyncSession, model: type[SQLModel]) -> int:
@@ -190,17 +192,13 @@ async def test_delete_removes_pending_invitations_to_the_user(
 async def test_cascade_returns_409_if_a_garden_changes_during_the_deletion(
     admin_client: AsyncClient, session: AsyncSession, test_user: User, test_garden: Garden, test_plant: Plant
 ):
-    session.add(
-        CareInfo(
-            plant_id=test_plant.id, planting=None, care=None, harvesting=None, summary=None, latin_name=None
-        )
-    )
-    # Stands in for a care request that replaces the row at the same time.
+    session.add(Note(plant_id=test_plant.id, note="Plant note"))
+    # Stands in for a garden member who adds a note at the same time.
     await session.execute(
         text(
-            "CREATE TRIGGER replace_care_info AFTER DELETE ON careinfo BEGIN "
-            "INSERT INTO careinfo (id, plant_id, created_at, updated_at) "
-            "VALUES (lower(hex(randomblob(16))), OLD.plant_id, OLD.created_at, OLD.updated_at); END"
+            "CREATE TRIGGER add_note AFTER DELETE ON note BEGIN "
+            "INSERT INTO note (id, plant_id, note, label, created_at, updated_at) "
+            "VALUES (lower(hex(randomblob(16))), OLD.plant_id, OLD.note, OLD.label, OLD.created_at, OLD.updated_at); END"
         )
     )
     await session.commit()
@@ -209,8 +207,62 @@ async def test_cascade_returns_409_if_a_garden_changes_during_the_deletion(
     assert response.status_code == 409
     assert "try again" in response.json()["detail"]
     assert await _user_exists(session, test_user)
-    for model in (Garden, GardenMember, Plant, CareInfo):
+    for model in (Garden, GardenMember, Plant, Note):
         assert await _count(session, model) == 1
+
+
+@pytest.mark.parametrize("target", ["user", "garden", "plant"])
+async def test_plant_with_duplicate_care_info_can_be_deleted(
+    admin_client: AsyncClient,
+    session: AsyncSession,
+    test_user: User,
+    test_garden: Garden,
+    test_plant: Plant,
+    target: str,
+):
+    # Two care requests at once can each add a row.
+    for _ in range(2):
+        session.add(
+            CareInfo(
+                plant_id=test_plant.id,
+                planting=None,
+                care=None,
+                harvesting=None,
+                summary=None,
+                latin_name=None,
+            )
+        )
+    await session.commit()
+
+    path = {
+        "user": f"/api/v1/users/{test_user.id}?cascade=true",
+        "garden": f"/api/v1/gardens/{test_garden.slug}",
+        "plant": f"/api/v1/gardens/{test_garden.slug}/plants/{test_plant.id}",
+    }[target]
+    response = await admin_client.delete(path)
+    assert response.status_code == 204
+    for model in (Plant, CareInfo):
+        assert await _count(session, model) == 0
+
+
+async def test_deleted_user_cannot_accept_invitations(
+    session: AsyncSession, second_user: User, test_garden: Garden
+):
+    """A request that loaded the user just before they were deleted."""
+    invitation = await member_service.create_invitation(
+        session, garden_id=test_garden.id, invited_by_user_id=test_garden.user_id, email=second_user.email
+    )
+    await session.execute(delete(User).where(col(User.id) == second_user.id))
+    await session.commit()
+
+    for accept in (
+        member_service.accept_invitation(session, invitation, second_user),
+        member_service.accept_pending_invitations(session, second_user),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await accept
+        assert exc_info.value.status_code == 404
+    assert await _count(session, GardenMember) == 1  # the owner
 
 
 async def test_database_refuses_to_delete_a_garden_owner(

@@ -105,6 +105,17 @@ async def _ensure_not_last_admin(session: AsyncSession, user: User) -> None:
         )
 
 
+async def lock_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Lock the user's row until the transaction ends, or raise a 404 if they have been deleted.
+
+    Call it before writing to several of the user's rows, so that it takes turns with delete_user() instead of
+    deadlocking with it.
+    """
+    result = await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+
 async def delete_user(session: AsyncSession, user: User, *, deleted_by: User, cascade: bool = False) -> None:
     """Delete a user, with their memberships, password reset tokens and pending invitations, both sent and received.
 
@@ -114,9 +125,7 @@ async def delete_user(session: AsyncSession, user: User, *, deleted_by: User, ca
     user_id, email, deleted_by_id = user.id, user.email, deleted_by.id
     await _ensure_not_last_admin(session, user)
     # The lock stops the user from creating a garden between the check below and the deletion.
-    locked = await session.execute(select(User.id).where(User.id == user_id).with_for_update())
-    if locked.scalar_one_or_none() is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    await lock_user(session, user_id)
 
     result = await session.execute(
         select(Garden).where(Garden.user_id == user_id).order_by(col(Garden.name))
