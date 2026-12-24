@@ -90,7 +90,7 @@ ROUTES: dict[tuple[str, str], Route] = {
     ("PATCH", "/api/v1/users/me"): Route(ACTIVE, 200, {"first_name": "New"}),
     ("GET", "/api/v1/users"): Route(ADMIN, 200),
     ("GET", "/api/v1/users/{user_id}"): Route(ADMIN, 200),
-    ("DELETE", "/api/v1/users/{user_id}"): Route(ADMIN, 204, ids={"user_id": "unattached_user_id"}),
+    ("DELETE", "/api/v1/users/{user_id}"): Route(ADMIN, 204),
     ("POST", "/api/v1/gardens"): Route(ACTIVE, 201, {"name": "New", "location": "Austin, TX"}),
     ("GET", "/api/v1/gardens"): Route(ACTIVE, 200),
     ("GET", _GARDEN): Route(GARDEN_MEMBER, 200),
@@ -153,10 +153,9 @@ async def _add_garden(session: AsyncSession, name: str, owner: User, member: Use
     note = Note(plant_id=plant.id, note="Plant note")
     harvest = Harvest(plant_id=plant.id, amount=1, unit=UnitType.ITEMS)
     garden_note = GardenNote(garden_id=garden.id, note="Garden note")
-    # Admin routes that take a user use the extra member too, except for deletion: see #157.
+    # Admin routes that take a user use the extra member too.
     extra_member = User(email=f"extra-{name}@example.com", status=UserStatus.ACTIVE)
-    unattached = User(email=f"unattached-{name}@example.com", status=UserStatus.ACTIVE)
-    session.add_all([garden, plant, note, harvest, garden_note, extra_member, unattached])
+    session.add_all([garden, plant, note, harvest, garden_note, extra_member])
     for user, role in [
         (owner, GardenMemberRole.OWNER),
         (member, GardenMemberRole.MEMBER),
@@ -169,7 +168,6 @@ async def _add_garden(session: AsyncSession, name: str, owner: User, member: Use
         "harvest_id": harvest.id,
         "garden_note_id": garden_note.id,
         "user_id": extra_member.id,
-        "unattached_user_id": unattached.id,
     }
     return GardenData(slug=name, ids={key: str(value) for key, value in ids.items()})
 

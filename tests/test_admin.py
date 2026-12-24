@@ -117,7 +117,7 @@ async def test_last_admin_cannot_be_deleted(session: AsyncSession, admin_user: U
     user = await session.get(User, admin_user.id)
     assert user is not None
     with pytest.raises(HTTPException) as exc_info:
-        await user_service.delete_user(session, user)
+        await user_service.delete_user(session, user, deleted_by=user)
     assert exc_info.value.status_code == 409
 
 

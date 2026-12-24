@@ -19,6 +19,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from sqlmodel import SQLModel
@@ -62,6 +63,12 @@ async def engine():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    @event.listens_for(_engine.sync_engine, "connect")
+    def _enforce_foreign_keys(dbapi_connection, _record) -> None:
+        # SQLite ignores foreign keys unless asked; Postgres always enforces them.
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
     async with _engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
     yield _engine

@@ -5,9 +5,11 @@ import structlog
 from fastapi import HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col, select
+from sqlmodel import col, delete, select
 
 from app.auth.passwords import hash_password, verify_password
+from app.models.garden import Garden
+from app.models.garden_member import GardenInvitation
 from app.models.site_invitation import SiteInvitation
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.user import UserCreate, UserLogin
@@ -103,10 +105,48 @@ async def _ensure_not_last_admin(session: AsyncSession, user: User) -> None:
         )
 
 
-async def delete_user(session: AsyncSession, user: User) -> None:
+async def delete_user(session: AsyncSession, user: User, *, deleted_by: User, cascade: bool = False) -> None:
+    """Delete a user, with their memberships, password reset tokens and pending invitations.
+
+    Invitations of theirs that were accepted are kept, without the inviter. If the user owns gardens, this
+    refuses (409) unless ``cascade`` is set, which deletes the gardens for all of their members.
+    """
+    user_id, deleted_by_id = user.id, deleted_by.id
     await _ensure_not_last_admin(session, user)
+    # The lock stops the user from creating a garden between the check below and the deletion.
+    locked = await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    if locked.scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    result = await session.execute(
+        select(Garden).where(Garden.user_id == user_id).order_by(col(Garden.name))
+    )
+    gardens = list(result.scalars().all())
+    if gardens and not cascade:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "User owns gardens",
+                "gardens": [{"id": str(g.id), "name": g.name, "slug": g.slug} for g in gardens],
+            },
+        )
+    for garden in gardens:
+        await session.delete(garden)
+    for invitation in (GardenInvitation, SiteInvitation):
+        await session.execute(
+            delete(invitation).where(
+                col(invitation.invited_by_user_id) == user_id, col(invitation.accepted_at).is_(None)
+            )
+        )
+    # The foreign keys take care of the remaining rows.
     await session.delete(user)
     await session.commit()
+    logger.info(
+        "user_deleted",
+        user_id=str(user_id),
+        deleted_by=str(deleted_by_id),
+        deleted_garden_ids=[str(g.id) for g in gardens],
+    )
 
 
 async def get_user_by_username(session: AsyncSession, username: str) -> User | None:

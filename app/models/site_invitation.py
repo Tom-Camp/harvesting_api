@@ -14,7 +14,8 @@ if TYPE_CHECKING:
 
 class SiteInvitation(ModelBase, table=True):
     invited_email: str = Field(index=True)
-    invited_by_user_id: uuid.UUID = Field(foreign_key="user.id")
+    # None once the inviter's account is deleted.
+    invited_by_user_id: uuid.UUID | None = Field(foreign_key="user.id", ondelete="SET NULL", nullable=True)
     token: str = Field(
         default_factory=lambda: secrets.token_urlsafe(32),
         unique=True,

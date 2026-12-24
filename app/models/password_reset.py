@@ -28,5 +28,5 @@ class PasswordResetToken(ModelBase, table=True):
         sa_column=Column(DateTime(timezone=True), nullable=False),
     )
     used_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
-    user_id: uuid.UUID = Field(foreign_key="user.id")
+    user_id: uuid.UUID = Field(foreign_key="user.id", ondelete="CASCADE")
     user: User = Relationship()

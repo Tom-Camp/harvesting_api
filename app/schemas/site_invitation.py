@@ -15,6 +15,6 @@ class SiteInvitationRead(BaseModel):
 
     id: uuid.UUID
     invited_email: str
-    invited_by_user_id: uuid.UUID
+    invited_by_user_id: uuid.UUID | None  # None once the inviter's account is deleted
     expires_at: datetime
     accepted_at: datetime | None = None

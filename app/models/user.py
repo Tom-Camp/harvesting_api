@@ -58,5 +58,7 @@ class User(ModelBase, table=True):
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
     )
 
-    gardens: list[Garden] = Relationship(back_populates="user")
-    memberships: list[GardenMember] = Relationship(back_populates="user")
+    # passive_deletes="all": when a user is deleted, leave these rows to the foreign keys instead of setting
+    # their user_id to NULL.
+    gardens: list[Garden] = Relationship(back_populates="user", passive_deletes="all")
+    memberships: list[GardenMember] = Relationship(back_populates="user", passive_deletes="all")

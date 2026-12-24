@@ -24,7 +24,7 @@ class GardenMember(ModelBase, table=True):
     __table_args__ = (UniqueConstraint("garden_id", "user_id"),)
 
     garden_id: uuid.UUID = Field(foreign_key="garden.id")
-    user_id: uuid.UUID = Field(foreign_key="user.id")
+    user_id: uuid.UUID = Field(foreign_key="user.id", ondelete="CASCADE")
     role: GardenMemberRole = Field(
         default=GardenMemberRole.MEMBER,
         sa_column=Column(
@@ -40,7 +40,8 @@ class GardenMember(ModelBase, table=True):
 class GardenInvitation(ModelBase, table=True):
     garden_id: uuid.UUID = Field(foreign_key="garden.id")
     invited_email: str = Field(index=True)
-    invited_by_user_id: uuid.UUID = Field(foreign_key="user.id")
+    # None once the inviter's account is deleted.
+    invited_by_user_id: uuid.UUID | None = Field(foreign_key="user.id", ondelete="SET NULL", nullable=True)
     token: str = Field(
         default_factory=lambda: secrets.token_urlsafe(32),
         unique=True,
