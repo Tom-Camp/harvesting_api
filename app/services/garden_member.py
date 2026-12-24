@@ -7,6 +7,7 @@ from sqlmodel import select
 
 from app.models.garden_member import GardenInvitation, GardenMember, GardenMemberRole
 from app.models.user import User
+from app.services.user import lock_user
 
 
 class InvitationEmailMismatchError(Exception):
@@ -60,6 +61,7 @@ async def accept_invitation(session: AsyncSession, invitation: GardenInvitation,
     if invitation.invited_email.lower() != user.email.lower():
         raise InvitationEmailMismatchError("Invitation was issued for a different email address")
 
+    await lock_user(session, user.id)
     now = datetime.now(UTC)
     # Checked before the invitation's own state: logging in auto-accepts pending invitations, so an invitee
     # who then follows the link is already a member and the invitation is already accepted.
@@ -78,12 +80,14 @@ async def accept_invitation(session: AsyncSession, invitation: GardenInvitation,
     if invitation.accepted_at is None:
         invitation.accepted_at = now
         session.add(invitation)
-    await session.commit()
+    await session.flush()
 
+    # Read before the commit, which releases the lock: after it, the user could be deleted.
     result = await session.execute(
         select(GardenMember).where(GardenMember.id == member.id).options(selectinload(GardenMember.user))  # type: ignore[arg-type]
     )
     loaded: GardenMember = result.scalar_one()
+    await session.commit()
     return loaded
 
 
@@ -94,6 +98,7 @@ async def remove_member(session: AsyncSession, member: GardenMember) -> None:
 
 async def accept_pending_invitations(session: AsyncSession, user: User) -> None:
     """Auto-accept any pending invitations matching the user's email."""
+    await lock_user(session, user.id)
     now = datetime.now(UTC)
     result = await session.execute(
         select(GardenInvitation).where(

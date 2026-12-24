@@ -3,11 +3,13 @@ from datetime import UTC, datetime
 
 import structlog
 from fastapi import HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col, select
+from sqlmodel import col, delete, func, or_, select
 
 from app.auth.passwords import hash_password, verify_password
+from app.models.garden import Garden
+from app.models.garden_member import GardenInvitation
 from app.models.site_invitation import SiteInvitation
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.user import UserCreate, UserLogin
@@ -103,10 +105,71 @@ async def _ensure_not_last_admin(session: AsyncSession, user: User) -> None:
         )
 
 
-async def delete_user(session: AsyncSession, user: User) -> None:
+async def lock_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Lock the user's row until the transaction ends, or raise a 404 if they have been deleted.
+
+    Call it before writing to several of the user's rows, so that it takes turns with delete_user() instead of
+    deadlocking with it.
+    """
+    result = await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+
+async def delete_user(session: AsyncSession, user: User, *, deleted_by: User, cascade: bool = False) -> None:
+    """Delete a user, with their memberships, password reset tokens and pending invitations, both sent and received.
+
+    Accepted invitations that they sent are kept, without the inviter. If the user owns gardens, this
+    refuses (409) unless ``cascade`` is set, which deletes the gardens for all of their members.
+    """
+    user_id, email, deleted_by_id = user.id, user.email, deleted_by.id
     await _ensure_not_last_admin(session, user)
-    await session.delete(user)
-    await session.commit()
+    # The lock stops the user from creating a garden between the check below and the deletion.
+    await lock_user(session, user_id)
+
+    result = await session.execute(
+        select(Garden).where(Garden.user_id == user_id).order_by(col(Garden.name))
+    )
+    gardens = list(result.scalars().all())
+    if gardens and not cascade:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "User owns gardens",
+                "gardens": [{"id": str(g.id), "name": g.name, "slug": g.slug} for g in gardens],
+            },
+        )
+    garden_ids = [str(g.id) for g in gardens]
+    # Covers the whole block, not just the commit: later statements flush the garden deletions.
+    try:
+        for garden in gardens:
+            await session.delete(garden)
+        for invitation in (GardenInvitation, SiteInvitation):
+            await session.execute(
+                delete(invitation).where(
+                    col(invitation.accepted_at).is_(None),
+                    or_(
+                        col(invitation.invited_by_user_id) == user_id,
+                        func.lower(col(invitation.invited_email)) == email.lower(),
+                    ),
+                )
+            )
+        # The foreign keys take care of the remaining rows.
+        await session.delete(user)
+        await session.commit()
+    except IntegrityError as exc:
+        # The gardens' contents aren't locked, so another member can add to them during the deletion.
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The user's data changed during the deletion. Please try again.",
+        ) from exc
+    logger.info(
+        "user_deleted",
+        user_id=str(user_id),
+        deleted_by=str(deleted_by_id),
+        deleted_garden_ids=garden_ids,
+    )
 
 
 async def get_user_by_username(session: AsyncSession, username: str) -> User | None:

@@ -68,7 +68,9 @@ class CareInfo(ModelBase, table=True):
     harvesting: str | None
     summary: str | None
     latin_name: str | None
-    plant_id: uuid.UUID = Field(foreign_key="plant.id")
+    # The care route can leave two rows for one plant if it is called twice at once. Plant.care_info only holds one
+    # of them, so the database has to delete the other.
+    plant_id: uuid.UUID = Field(foreign_key="plant.id", ondelete="CASCADE")
     plant: Plant = Relationship(back_populates="care_info")
 
 

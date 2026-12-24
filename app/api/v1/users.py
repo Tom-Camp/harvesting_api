@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_active_user, require_admin
@@ -51,6 +51,7 @@ async def get_user(
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(
     user_id: uuid.UUID,
+    cascade: bool = Query(default=False, description="Also delete the gardens the user owns"),
     admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
@@ -59,5 +60,5 @@ async def delete_user(
     user = await user_service.get_user(session, user_id)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    await user_service.delete_user(session, user)
+    await user_service.delete_user(session, user, deleted_by=admin, cascade=cascade)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

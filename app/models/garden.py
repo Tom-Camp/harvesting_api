@@ -25,6 +25,7 @@ class GardenNote(ModelBase, table=True):
 
 
 class Garden(ModelBase, table=True):
+    # No ondelete, so that the database refuses to delete a user who still owns gardens. See delete_user().
     user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
     name: str
     slug: str = Field(default="", unique=True, index=True)
