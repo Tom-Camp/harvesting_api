@@ -19,8 +19,8 @@ explicit membership.
 
 The last active admin can't be demoted, suspended or deleted (`409`).
 
-Deleting a user also deletes their garden memberships, password reset tokens and pending invitations. Invitations
-that were accepted are kept, without the inviter. If the user owns gardens, the request is refused with `409` and a
+Deleting a user also deletes their garden memberships, password reset tokens and pending invitations, both
+sent and received. Accepted invitations that they sent are kept, without the inviter. If the user owns gardens, the request is refused with `409` and a
 list of those gardens, unless it passes `?cascade=true`, which deletes the gardens for all of their members.
 
 ### System Role Permissions

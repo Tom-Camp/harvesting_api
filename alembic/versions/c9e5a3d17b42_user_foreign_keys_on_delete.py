@@ -46,5 +46,6 @@ def downgrade() -> None:
         _recreate_foreign_key(table, column, None)
     for table in _INVITATIONS:
         # The old schema can't hold invitations whose inviter was deleted.
-        op.execute(f"DELETE FROM {table} WHERE invited_by_user_id IS NULL")  # noqa: S608
+        invitations = sa.table(table, sa.column("invited_by_user_id"))
+        op.execute(sa.delete(invitations).where(invitations.c.invited_by_user_id.is_(None)))
         op.alter_column(table, "invited_by_user_id", existing_type=sa.Uuid(), nullable=False)
