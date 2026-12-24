@@ -1,9 +1,11 @@
 import uuid
 
+import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, UserStatus
 from app.services import user as user_service
 
 
@@ -79,3 +81,57 @@ async def test_role_change_revokes_tokens(session: AsyncSession, test_user: User
     assert user is not None
     assert (await user_service.set_role(session, user, UserRole.USER)).token_version == 0  # unchanged role
     assert (await user_service.set_role(session, user, UserRole.ADMIN)).token_version == 1
+
+
+@pytest.mark.parametrize("role", ["unauthenticated", "owner", ""])
+async def test_set_user_role_rejects_unassignable_roles(
+    admin_client: AsyncClient, test_user: User, role: str
+):
+    response = await admin_client.patch(f"/api/v1/admin/users/{test_user.id}/role", json={"role": role})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(("action", "body"), [("role", {"role": "user"}), ("suspend", None)])
+async def test_last_admin_cannot_be_demoted_or_suspended(
+    admin_client: AsyncClient,
+    session: AsyncSession,
+    admin_user: User,
+    action: str,
+    body: dict[str, str] | None,
+):
+    # A suspended admin can't log in, so they don't count as another admin.
+    session.add(User(email="gone@example.com", status=UserStatus.SUSPENDED, role=UserRole.ADMIN))
+    await session.commit()
+
+    response = await admin_client.patch(f"/api/v1/admin/users/{admin_user.id}/{action}", json=body)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Cannot remove the last active admin"
+
+    user = await session.get(User, admin_user.id)
+    assert user is not None
+    assert (user.role, user.status, user.token_version) == (UserRole.ADMIN, UserStatus.ACTIVE, 0)
+
+
+async def test_last_admin_cannot_be_deleted(session: AsyncSession, admin_user: User):
+    # The route already refuses to delete your own account; this covers two admins deleting each other.
+    user = await session.get(User, admin_user.id)
+    assert user is not None
+    with pytest.raises(HTTPException) as exc_info:
+        await user_service.delete_user(session, user)
+    assert exc_info.value.status_code == 409
+
+
+async def test_last_admin_can_be_set_to_admin_again(admin_client: AsyncClient, admin_user: User):
+    response = await admin_client.patch(f"/api/v1/admin/users/{admin_user.id}/role", json={"role": "admin"})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(("action", "body"), [("role", {"role": "user"}), ("suspend", None)])
+async def test_admin_can_be_removed_while_another_remains(
+    admin_client: AsyncClient, session: AsyncSession, action: str, body: dict[str, str] | None
+):
+    other = User(email="other-admin@example.com", status=UserStatus.ACTIVE, role=UserRole.ADMIN)
+    session.add(other)
+    await session.commit()
+    response = await admin_client.patch(f"/api/v1/admin/users/{other.id}/{action}", json=body)
+    assert response.status_code == 200

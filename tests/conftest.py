@@ -4,9 +4,6 @@ os.environ.setdefault("POSTGRES_USER", "test")
 os.environ.setdefault("POSTGRES_PASSWORD", "test")
 os.environ.setdefault("POSTGRES_DB", "test")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-key")
-os.environ.setdefault("GEMINI_API_KEY", "test-key")
-os.environ.setdefault("GOOGLE_CLIENT_ID", "test-client-id")
-os.environ.setdefault("GOOGLE_CLIENT_SECRET", "test-secret")
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-at-least-32-chars-long!")
 # Required by app.utils.config.Settings; without these the suite only passes where a local .env sets them.
 os.environ.setdefault("GITHUB_TOKEN", "test-token")
@@ -14,6 +11,7 @@ os.environ.setdefault("GITHUB_REPO", "test/repo")
 # Overrides a local .env: at DEBUG, aiosqlite logs SQL parameters, which breaks the "no email in the logs" tests.
 os.environ.setdefault("LOG_LEVEL", "INFO")
 os.environ["RATE_LIMIT_ENABLED"] = "true"
+os.environ["DOCS_ENABLED"] = "false"  # as in production
 
 from collections.abc import AsyncGenerator, Callable
 

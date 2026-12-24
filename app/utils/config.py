@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     # Only "development" unlocks dev-only tooling (scripts/seed_dev_data.py); defaults to fail closed.
     environment: str = "production"
 
+    # Serves /docs, /redoc and /openapi.json. Off by default, so that production doesn't publish them.
+    docs_enabled: bool = False
+
     cors_origins: list[str] | None = None
     postgres_user: str
     postgres_password: str

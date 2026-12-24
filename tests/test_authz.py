@@ -79,7 +79,7 @@ _GARDEN = "/api/v1/gardens/{slug}"
 _PLANT = f"{_GARDEN}/plants/{{plant_id}}"
 
 ROUTES: dict[tuple[str, str], Route] = {
-    ("GET", "/"): Route(PUBLIC, 307),
+    ("GET", "/"): Route(PUBLIC, 404),  # redirects to the API docs where they are enabled
     # Sent without a body: a 422 shows that the request got past any auth check, which would run first.
     ("POST", "/api/v1/auth/register"): Route(PUBLIC, 422),
     ("POST", "/api/v1/auth/login"): Route(PUBLIC, 422),

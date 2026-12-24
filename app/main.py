@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -32,7 +32,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger.info("shutdown")
 
 
-app = FastAPI(title="Harvest Food", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Harvest Food",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if settings.docs_enabled else None,
+    redoc_url="/redoc" if settings.docs_enabled else None,
+    openapi_url="/openapi.json" if settings.docs_enabled else None,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -55,4 +62,6 @@ async def validation_error_handler(_request: Request, exc: RequestValidationErro
 
 @app.get("/", include_in_schema=False)
 async def root() -> RedirectResponse:
-    return RedirectResponse(url="/docs")
+    if app.docs_url is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return RedirectResponse(url=app.docs_url)
